@@ -340,6 +340,7 @@ export function DocumentTab({
       reloading ||
       loaded.descriptor.revision !== descriptor.revision ||
       !syncTarget ||
+      (syncTarget.revision !== undefined && syncTarget.revision !== loaded.descriptor.revision) ||
       appliedSync.current === syncTarget.requestId
     )
       return
@@ -865,6 +866,7 @@ export function DocumentTab({
               }
               onHover={hover}
               onLeave={leave}
+              onError={onError}
             />
           ) : (
             <aside

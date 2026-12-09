@@ -1,12 +1,12 @@
 import type { PdfMark } from './marks'
-import type { DocumentPayload } from './types'
+import type { DocumentDescriptor, DocumentPayload } from './types'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 
 /** Coordinates are in unrotated page points, measured from the top-left. */
 export interface PdfPoint {
   page: number
   x: number
   y: number
-  viewBox?: number[]
 }
 
 export interface SyncTarget extends PdfPoint {
@@ -14,6 +14,7 @@ export interface SyncTarget extends PdfPoint {
   width: number
   height: number
   pageBox?: number[]
+  revision?: string
 }
 
 export interface ReaderHost {
@@ -24,7 +25,10 @@ export interface ReaderHost {
   openExternal(url: string): Promise<void>
   toggleFullscreen?: () => Promise<void>
   restart?: () => Promise<void>
-  syncToSource?: (documentId: string, point: PdfPoint) => Promise<void>
+  sync?: {
+    pageBox(pdf: PDFDocumentProxy, page: number): Promise<number[]>
+    toSource(document: DocumentDescriptor, point: PdfPoint): Promise<void>
+  }
   marks?: {
     list(key: string): Promise<PdfMark[]>
     put(key: string, mark: PdfMark): Promise<void>

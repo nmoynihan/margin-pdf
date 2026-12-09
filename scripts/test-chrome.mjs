@@ -119,7 +119,14 @@ try {
     const page = await context.newPage()
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => {
-      if (message.type() === 'error' && !message.text().includes('Invalid PDF'))
+      if (
+        message.type() === 'error' &&
+        !message.text().includes('Invalid PDF') &&
+        !(
+          message.text().includes('/csp-check') &&
+          message.text().includes('Content Security Policy')
+        )
+      )
         errors.push(message.text())
     })
     return page
@@ -471,6 +478,19 @@ try {
   await titleSettings.getByRole('button', { name: 'Apply title settings' }).click()
   await expect(titleSettings.getByRole('status')).toContainText('Tab title settings saved.')
   await expect.poll(() => pdf.title()).toBe('Sample paper on PDF navigation')
+  assert.equal(
+    await reader.evaluate(
+      (url) =>
+        fetch(url).then(
+          () => true,
+          () => false,
+        ),
+      `${origin}/csp-check`,
+    ),
+    false,
+    'The reader cannot fetch a website even with the optional tab-title grant',
+  )
+  assert(!requests.some((request) => request.url === '/csp-check'))
   assert.equal(pdf.url(), `${origin}/document`)
   const titlePrefs = await worker.evaluate(
     async () => (await chrome.storage.local.get('preferences')).preferences,
@@ -485,9 +505,11 @@ try {
   await titleMode.selectOption('website')
   await titleSettings.getByRole('button', { name: 'Apply title settings' }).click()
   await expect.poll(() => pdf.title()).toBe(originalTabTitle)
-  await titleMode.selectOption('domains')
-  await titleSettings.getByRole('button', { name: 'Apply title settings' }).click()
-  await expect.poll(() => pdf.title()).toBe('Sample paper on PDF navigation')
+  await expect
+    .poll(() =>
+      worker.evaluate(() => chrome.permissions.contains({ origins: ['http://127.0.0.1/*'] })),
+    )
+    .toBe(false)
   await titleSettings.getByRole('button', { name: 'Done', exact: true }).click()
   assert.deepEqual(
     await welcome.evaluate(
@@ -502,7 +524,7 @@ try {
     { changed: false },
   )
   console.log(
-    'PASS: opt-in PDF tab titles, domain restrictions, original-title restoration and GitHub settings link',
+    'PASS: opt-in PDF titles, domain restrictions, original-title restoration and site-access revocation',
   )
 
   const posted = await newPage()
@@ -625,18 +647,41 @@ try {
   console.log('PASS: password-protected PDFs, invalid input and native fallback')
 
   const offSettings = await settings(again)
-  await offSettings.getByRole('checkbox', { name: 'Open PDFs in Margin PDF' }).uncheck()
+  const handling = offSettings.getByRole('checkbox', { name: 'Open PDFs in Margin PDF' })
+  await expect(handling).toBeChecked()
+  await handling.uncheck()
+  await expect
+    .poll(() =>
+      worker.evaluate(
+        async () => (await chrome.mimeHandler.getMimeHandlerOptions('application/pdf')).enabled,
+      ),
+    )
+    .toBe(false)
   const native = await newPage()
   await native.goto(`${origin}/handling-disabled`)
   await expect
     .poll(() => native.frames().some((frame) => frame.url().includes('/index.html')))
     .toBe(true)
   assert(!native.frames().some((frame) => frame.url().includes(extensionId)))
-  await offSettings.getByRole('checkbox', { name: 'Open PDFs in Margin PDF' }).check()
+  await handling.check()
+  await expect
+    .poll(() =>
+      worker.evaluate(
+        async () => (await chrome.mimeHandler.getMimeHandlerOptions('application/pdf')).enabled,
+      ),
+    )
+    .toBe(true)
   console.log('PASS: automatic PDF handling can be disabled and re-enabled')
 
   const zoomSettings = await settings(upload)
   await zoomSettings.getByRole('combobox', { name: 'Default zoom' }).selectOption('page-fit')
+  await expect
+    .poll(() =>
+      worker.evaluate(
+        async () => (await chrome.storage.local.get('preferences')).preferences?.defaultZoom,
+      ),
+    )
+    .toBe('page-fit')
   await zoomSettings.getByRole('button', { name: 'Close settings', exact: true }).click()
   const features = await newPage()
   await features.goto(`${origin}/reader-features#page=1`)

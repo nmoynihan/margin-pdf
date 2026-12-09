@@ -1,4 +1,6 @@
 import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
+import PageBoxWorker from './page-box-worker?worker&inline'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { HostMessage, WebviewMessage, WebviewRequests } from '../../../src/shared/vscode'
 import type { ReaderHost } from '../../../src/shared/reader-host'
 
@@ -11,6 +13,16 @@ let sequence = 0
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
 const listeners = new Set<(message: HostMessage) => void>()
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
+  // VS Code shadows window.parent inside the content frame. Its enclosing
+  // same-origin frame delivers host messages through the browser.
+  if (
+    !event.isTrusted ||
+    event.source === window ||
+    event.origin !== window.origin ||
+    !event.data ||
+    typeof event.data !== 'object'
+  )
+    return
   const message = event.data
   if (message.type === 'result') {
     const request = pending.get(message.id)
@@ -53,18 +65,37 @@ export function subscribe(listener: (message: HostMessage) => void) {
 export const post = (message: WebviewMessage) => vscode.postMessage(message)
 export const setState = (state: unknown) => vscode.setState(state)
 const assets = document.querySelector<HTMLMetaElement>('meta[name="margin-assets"]')!.content
+const pageBoxes = new WeakMap<PDFDocumentProxy, Promise<Array<number[] | null>>>()
+
+async function readPageBoxes(pdf: PDFDocumentProxy) {
+  const data = await pdf.getData()
+  const worker = new PageBoxWorker()
+  try {
+    return await new Promise<Array<number[] | null>>((resolve, reject) => {
+      const finish = (boxes: Array<number[] | null> | null) => {
+        clearTimeout(timer)
+        if (boxes) resolve(boxes)
+        else reject(new Error('Could not read the PDF page sizes for SyncTeX.'))
+      }
+      const timer = setTimeout(() => finish(null), 10_000)
+      worker.onmessage = ({ data }) => finish(data)
+      worker.onerror = () => finish(null)
+      try {
+        worker.postMessage(data, [data.buffer])
+      } catch {
+        finish(null)
+      }
+    })
+  } finally {
+    worker.terminate()
+  }
+}
 
 export const webviewHost: ReaderHost = {
   // VS Code's resource service worker associates requests with the webview frame.
   // Let PDF.js fetch auxiliary files there and send bytes to its PDF worker.
   useWorkerFetch: false,
-  readDocument: async () => {
-    const encoded = await request('read', undefined)
-    const decoded = atob(encoded)
-    const bytes = new Uint8Array(decoded.length)
-    for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
-    return { bytes }
-  },
+  readDocument: async () => ({ bytes: new Uint8Array(await request('read', undefined)) }),
   assetUrl: (path) => `${assets}${path}`,
   createWorker: async () => {
     const url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }))
@@ -83,5 +114,18 @@ export const webviewHost: ReaderHost = {
     }
   },
   openExternal: (url) => request('external', url),
-  syncToSource: (_documentId, point) => request('reverse', point),
+  sync: {
+    async pageBox(pdf, page) {
+      let result = pageBoxes.get(pdf)
+      if (!result) {
+        result = readPageBoxes(pdf)
+        pageBoxes.set(pdf, result)
+        void result.catch(() => pageBoxes.delete(pdf))
+      }
+      const box = (await result)[page - 1]
+      if (!box) throw new Error('SyncTeX returned a page without usable PDF coordinates.')
+      return box
+    },
+    toSource: (document, point) => request('reverse', { point, revision: document.revision }),
+  },
 }

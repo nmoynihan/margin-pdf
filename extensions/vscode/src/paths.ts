@@ -1,21 +1,42 @@
-import { access, readFile } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, resolve } from 'node:path'
+import { realpath, stat } from 'node:fs/promises'
+import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { readRegularFile } from '../../../src/shared/local-file'
 
-export const exists = (path: string) =>
-  access(path).then(
-    () => true,
+const MAX_SOURCE_BYTES = 8 * 1024 * 1024
+
+export const isFile = (path: string) =>
+  stat(path).then(
+    (info) => info.isFile(),
     () => false,
   )
 
-export async function sourceRoot(source: string) {
+export function isWithin(directory: string, path: string) {
+  const relation = relative(directory, path)
+  return relation !== '..' && !relation.startsWith(`..${sep}`) && !isAbsolute(relation)
+}
+
+export async function sourceRoot(path: string, projectRoots?: string[]) {
+  let source = await realpath(path)
+  const roots = projectRoots ?? [dirname(source)]
   const seen = new Set<string>()
   for (let i = 0; i < 16; i++) {
     if (seen.has(source)) throw new Error('The TeX root directives contain a cycle.')
     seen.add(source)
-    const contents = await readFile(source, 'utf8')
-    const directive = /^\s*%\s*!\s*tex\s+root\s*=\s*(.+?)\s*$/im.exec(contents)
+    const contents = (
+      await readRegularFile(source, {
+        maxBytes: MAX_SOURCE_BYTES,
+        oversized: 'The TeX source is too large to scan for a root directive.',
+        canonicalPath: true,
+      })
+    ).toString('utf8')
+    const directive = /^[ \t]*%[ \t]*![ \t]*tex[ \t]+root[ \t]*=[ \t]*([^\r\n]+)/im.exec(contents)
     if (!directive) return source
-    source = resolve(dirname(source), directive[1].replace(/^['"]|['"]$/g, ''))
+    const next = resolve(dirname(source), directive[1].trim().replace(/^['"]|['"]$/g, ''))
+    if (!roots.some((root) => isWithin(root, next)))
+      throw new Error('The TeX root directive points outside the source project.')
+    source = await realpath(next)
+    if (!roots.some((root) => isWithin(root, source)))
+      throw new Error('The TeX root directive points outside the source project.')
   }
   throw new Error('Too many nested TeX root directives.')
 }
@@ -31,10 +52,9 @@ export function conventionalPdf(root: string, outDir: string) {
 }
 
 export async function resolveInput(input: string, cwd: string, pdf: string, workspaces: string[]) {
-  if (isAbsolute(input)) {
-    if (await exists(input)) return resolve(input)
-  } else {
-    const candidates = [resolve(cwd, input)]
+  const roots = [cwd, ...workspaces]
+  const candidates = [resolve(cwd, input)]
+  if (!isAbsolute(input)) {
     let directory = dirname(pdf)
     for (let i = 0; i < 10; i++) {
       candidates.push(resolve(directory, input))
@@ -43,7 +63,13 @@ export async function resolveInput(input: string, cwd: string, pdf: string, work
       directory = parent
     }
     candidates.push(...workspaces.map((folder) => resolve(folder, input)))
-    for (const path of new Set(candidates)) if (await exists(path)) return path
   }
-  throw new Error(`The source file reported by SyncTeX is unavailable: ${input}`)
+  for (const path of new Set(candidates)) {
+    if (!roots.some((root) => isWithin(root, path))) continue
+    const candidate = await realpath(path).catch(() => undefined)
+    if (!candidate || !roots.some((root) => isWithin(root, candidate))) continue
+    const info = await stat(candidate).catch(() => undefined)
+    if (info?.isFile() && info.size <= MAX_SOURCE_BYTES) return candidate
+  }
+  throw new Error('The source file reported by SyncTeX is unavailable in this project.')
 }

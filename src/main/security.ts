@@ -1,8 +1,10 @@
 import type { IpcRequests } from '../shared/types'
 import { isMarkId, isMarkKey, isPdfMark } from '../shared/marks'
+import { MAX_OPEN_DOCUMENTS } from '../shared/limits'
+import { externalUrl } from '../shared/external-url'
 
 export const productionCSP =
-  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 export function validateArguments(channel: keyof IpcRequests, args: unknown[]) {
   const oneArgument = [
@@ -29,8 +31,8 @@ export function validateArguments(channel: keyof IpcRequests, args: unknown[]) {
   if (channel === 'watch-documents') {
     if (
       !Array.isArray(value) ||
-      value.length > 100 ||
-      value.some(
+      value.length > MAX_OPEN_DOCUMENTS ||
+      Array.from(value).some(
         (item) =>
           !item ||
           typeof item.id !== 'string' ||
@@ -50,10 +52,11 @@ export function validateArguments(channel: keyof IpcRequests, args: unknown[]) {
     throw new Error('Invalid compact mode')
   if (
     channel === 'open-dropped' &&
-    (!Array.isArray(value) || value.some((path) => typeof path !== 'string' || path.length > 32768))
+    (!Array.isArray(value) ||
+      value.length > MAX_OPEN_DOCUMENTS ||
+      Array.from(value).some((path) => typeof path !== 'string' || path.length > 32768))
   )
     throw new Error('Invalid file selection')
-  if (channel === 'open-external' && (typeof value !== 'string' || value.length > 8192))
-    throw new Error('Invalid link')
+  if (channel === 'open-external') externalUrl(value)
   // Session structures are normalized by sanitizeSession at the storage boundary.
 }

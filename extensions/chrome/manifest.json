@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Margin PDF",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Margin PDF: A reader built for papers.",
   "minimum_chrome_version": "151",
   "permissions": ["storage", "scripting"],
@@ -34,7 +34,7 @@
     }
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; frame-src 'none'"
+    "extension_pages": "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none';"
   },
   "homepage_url": "https://github.com/nmoynihan/margin-pdf"
 }

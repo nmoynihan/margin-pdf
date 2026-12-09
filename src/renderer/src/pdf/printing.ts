@@ -1,4 +1,4 @@
-import { PRINT_SCALE, printPageSize, printPageTiles } from '../../../shared/limits'
+import { MAX_PRINT_BYTES, PRINT_SCALE, printPageSize, printPageTiles } from '../../../shared/limits'
 import type { LoadedDocument } from './engine'
 
 let owner: symbol | null = null
@@ -39,6 +39,7 @@ export async function preparePrint(
   const style = document.createElement('style')
   document.head.append(style)
   let canvas: HTMLCanvasElement | undefined
+  let preparedBytes = 0
   const cleanup = () => {
     if (owner !== job) return
     owner = null
@@ -105,6 +106,11 @@ export async function preparePrint(
           canvas.width = canvas.height = 0
         }
         signal.throwIfAborted()
+        preparedBytes += blob.size
+        if (preparedBytes > MAX_PRINT_BYTES)
+          throw new Error(
+            'This PDF exceeds the print preparation limit. Open it in your system PDF viewer to print.',
+          )
         const image = new Image()
         image.style.left = `${tile.x / PRINT_SCALE}pt`
         image.style.top = `${tile.y / PRINT_SCALE}pt`

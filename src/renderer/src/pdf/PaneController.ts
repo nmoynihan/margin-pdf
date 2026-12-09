@@ -64,6 +64,7 @@ export class PaneController {
   private syncMarker?: HTMLDivElement
   private syncTimer?: ReturnType<typeof setTimeout>
   private syncRequest = 0
+  private reverseRequest = 0
 
   constructor(
     readonly container: HTMLDivElement,
@@ -95,6 +96,9 @@ export class PaneController {
       imageResourcesPath: readerHost().assetUrl('images/'),
     }
     this.viewer = new PDFViewer(options)
+    // PDF links open through the host on activation. Disable the browser's
+    // fallback navigation through the annotation's own link attributes.
+    this.linkService.externalLinkEnabled = false
     this.linkService.setViewer(this.viewer)
     this.linkService.setDocument(loaded.pdf)
     this.eventBus.on(
@@ -181,6 +185,13 @@ export class PaneController {
       signal: this.abort.signal,
     })
     container.addEventListener(
+      'auxclick',
+      (event) => {
+        if (event.target instanceof Element && event.target.closest('a')) event.preventDefault()
+      },
+      { capture: true, signal: this.abort.signal },
+    )
+    container.addEventListener(
       'contextmenu',
       (event) => {
         if (event.ctrlKey && (event.target as HTMLElement).closest('a')) this.captureClick(event)
@@ -258,9 +269,8 @@ export class PaneController {
 
   private captureClick = (event: MouseEvent) => {
     if (!(event.target as HTMLElement).closest('a')) {
-      const host = readerHost()
-      if (!host.syncToSource || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey)
-        return
+      const sync = readerHost().sync
+      if (!sync || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return
       const element = (event.target as HTMLElement).closest<HTMLElement>('.page[data-page-number]')
       if (!element || (event.target as HTMLElement).closest('input, button, select, textarea'))
         return
@@ -275,9 +285,20 @@ export class PaneController {
         event.clientX,
         event.clientY,
       )
-      void host
-        .syncToSource(this.loaded.descriptor.id, { page, ...point })
-        .catch((error) => this.onError(error.message))
+      const request = ++this.reverseRequest
+      void sync
+        .pageBox(this.loaded.pdf, page)
+        .then((box) => {
+          if (this.disposed || request !== this.reverseRequest) return
+          return sync.toSource(this.loaded.descriptor, {
+            page,
+            x: point.x - box[0],
+            y: point.y + box[3] - point.viewBox[3],
+          })
+        })
+        .catch((error) => {
+          if (!this.disposed && request === this.reverseRequest) this.onError(error.message)
+        })
       return
     }
     event.preventDefault()
@@ -342,15 +363,18 @@ export class PaneController {
     if (this.disposed || request !== this.syncRequest || target.page > this.loaded.pdf.numPages)
       return
     const page = await this.loaded.pdf.getPage(target.page)
+    const host = readerHost()
+    const pageBox =
+      target.pageBox ?? (await host.sync?.pageBox(this.loaded.pdf, target.page)) ?? page.view
     if (this.disposed || request !== this.syncRequest) return
-    const [x, y] = pdfPointFromTopLeft(target.pageBox ?? page.view, target.x, target.y)
+    const [x, y] = pdfPointFromTopLeft(pageBox, target.x, target.y)
     await this.navigate([target.page - 1, { name: 'XYZ' }, x, y, null])
     if (this.disposed || request !== this.syncRequest) return
     this.syncMarker?.remove()
     clearTimeout(this.syncTimer)
     const view = this.viewer.getPageView(target.page - 1)
     if (!view) return
-    const rect = viewportRectFromTarget(view.viewport, target)
+    const rect = viewportRectFromTarget(view.viewport, { ...target, pageBox })
     const marker = document.createElement('div')
     marker.className = 'synctex-indicator'
     marker.setAttribute('aria-hidden', 'true')

@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - run: npm audit --audit-level=high
       - run: npm ci
       - run: npm run check:release
       - run: npm run dist:chrome

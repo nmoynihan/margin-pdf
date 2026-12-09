@@ -77,8 +77,9 @@ test('a second-instance compact launch changes the existing window and delivers 
   await new Promise<void>((resolveLaunch, reject) => {
     const child = spawn(
       electronPath as unknown as string,
-      [...flags, resolve('out/main/index.js'), '--compact', resolve('tests/fixtures/scanned.pdf')],
+      [...flags, resolve('out/main/index.js'), '--compact', 'scanned.pdf'],
       {
+        cwd: resolve('tests/fixtures'),
         env: { ...process.env, MARGIN_PDF_USER_DATA: profile, ELECTRON_RENDERER_URL: '' },
         stdio: 'ignore',
       },
@@ -88,6 +89,7 @@ test('a second-instance compact launch changes the existing window and delivers 
   })
   await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true')
   await expect(page.locator('.app-header')).toBeHidden()
+  await expect(page.locator('.tab-panel')).toHaveCount(2)
   await expect(page.locator('.tab-panel:not([hidden]) .reader-pane canvas').first()).toBeVisible()
   await page.screenshot({ path: 'test-results/compact-desktop.png' })
 })

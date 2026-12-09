@@ -31,10 +31,7 @@ function Thumbnail({
   useEffect(() => {
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true)
-          observer.disconnect()
-        }
+        setVisible(entries.some((entry) => entry.isIntersecting))
       },
       { rootMargin: '250px' },
     )
@@ -43,27 +40,32 @@ function Thumbnail({
   }, [])
   useEffect(() => {
     if (!visible) return
+    const element = canvas.current!
+    const density = Math.min(2, devicePixelRatio || 1)
     let stopped = false
     let task:
       ReturnType<Awaited<ReturnType<LoadedDocument['pdf']['getPage']>>['render']> | undefined
     void loaded.pdf
       .getPage(pageNumber)
       .then(async (page) => {
-        if (stopped || !canvas.current) return
+        if (stopped) return
         const points = page.getViewport({ scale: 1 })
         const scale = Math.min(
           144 / points.width,
-          Math.sqrt(MAX_PAGE_PIXELS / (points.width * points.height)) / devicePixelRatio,
-          MAX_CANVAS_DIMENSION / Math.max(points.width, points.height) / devicePixelRatio,
+          240 / points.height,
+          Math.sqrt(MAX_PAGE_PIXELS / (points.width * points.height)) / density,
+          MAX_CANVAS_DIMENSION / Math.max(points.width, points.height) / density,
         )
         const viewport = page.getViewport({ scale })
-        const element = canvas.current
-        element.width = Math.ceil(viewport.width * devicePixelRatio)
-        element.height = Math.ceil(viewport.height * devicePixelRatio)
+        if (!Number.isFinite(scale) || scale <= 0) return
+        element.width = Math.ceil(viewport.width * density)
+        element.height = Math.ceil(viewport.height * density)
+        element.style.width = `${viewport.width}px`
+        element.style.height = `${viewport.height}px`
         task = page.render({
           canvas: element,
           viewport,
-          transform: [devicePixelRatio, 0, 0, devicePixelRatio, 0, 0],
+          transform: [density, 0, 0, density, 0, 0],
         })
         await task.promise
       })
@@ -71,6 +73,7 @@ function Thumbnail({
     return () => {
       stopped = true
       task?.cancel()
+      element.width = element.height = 0
     }
   }, [visible, loaded, pageNumber])
   return (
@@ -95,12 +98,14 @@ function OutlineItems({
   onNavigate,
   onHover,
   onLeave,
+  onError,
 }: {
   items: NonNullable<LoadedDocument['outline']>
   level?: number
   onNavigate(destination: Destination, split: boolean): void
   onHover(destination: Destination, anchor: HTMLElement): void
   onLeave(): void
+  onError(message: string): void
 }) {
   return (
     <ul className="outline-list" style={{ '--outline-level': level } as React.CSSProperties}>
@@ -129,6 +134,7 @@ function OutlineItems({
                 onNavigate={onNavigate}
                 onHover={onHover}
                 onLeave={onLeave}
+                onError={onError}
               />
             </details>
           ) : (
@@ -136,7 +142,10 @@ function OutlineItems({
               className="outline-entry"
               onClick={(event) => {
                 if (item.dest) onNavigate(item.dest, event.ctrlKey || event.metaKey)
-                else if (item.url) void readerHost().openExternal(item.url)
+                else if (item.url)
+                  void readerHost()
+                    .openExternal(item.url)
+                    .catch((error) => onError(error.message))
               }}
               onPointerEnter={(event) => item.dest && onHover(item.dest, event.currentTarget)}
               onPointerLeave={onLeave}
@@ -165,6 +174,7 @@ export function Sidebar({
   onNavigate,
   onHover,
   onLeave,
+  onError,
 }: {
   loaded: LoadedDocument
   mode: 'outline' | 'thumbnails'
@@ -177,6 +187,7 @@ export function Sidebar({
   onNavigate(destination: Destination, split: boolean): void
   onHover(request: PreviewRequest): void
   onLeave(): void
+  onError(message: string): void
 }) {
   return (
     <aside
@@ -230,6 +241,7 @@ export function Sidebar({
                 })
               }}
               onLeave={onLeave}
+              onError={onError}
             />
           ) : (
             <div className="sidebar-empty">

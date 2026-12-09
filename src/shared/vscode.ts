@@ -8,10 +8,10 @@ export interface ReaderState {
 
 export interface WebviewRequests {
   bootstrap: { args: undefined; result: { descriptor: DocumentDescriptor; state?: ReaderState } }
-  read: { args: undefined; result: string }
+  read: { args: undefined; result: ArrayBuffer }
   save: { args: ReaderState; result: undefined }
   external: { args: string; result: undefined }
-  reverse: { args: PdfPoint; result: undefined }
+  reverse: { args: { point: PdfPoint; revision?: string }; result: undefined }
   close: { args: undefined; result: undefined }
 }
 

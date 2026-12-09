@@ -1,9 +1,11 @@
-import { readFile, writeFile, mkdir, rename, realpath } from 'node:fs/promises'
-import { dirname, extname, join } from 'node:path'
+import { realpath } from 'node:fs/promises'
+import { extname, isAbsolute } from 'node:path'
 import { createHash } from 'node:crypto'
 import { sanitizeSession } from '../shared/session'
 import { emptySession, type DocumentDescriptor, type SessionSnapshot } from '../shared/types'
 import { describePdf, readPdf } from '../shared/pdf-file'
+import { readRegularFile } from '../shared/local-file'
+import { writePrivateFile } from './atomic-file'
 
 interface FileRecord {
   id: string
@@ -25,11 +27,29 @@ export class ReaderStore {
 
   async load() {
     try {
-      const saved: SavedState = JSON.parse(await readFile(this.filename, 'utf8'))
+      const saved: SavedState = JSON.parse(
+        (
+          await readRegularFile(this.filename, {
+            maxBytes: 16 * 1024 * 1024,
+            oversized: 'The saved reader state is too large.',
+          })
+        ).toString('utf8'),
+      )
       if (saved.version !== 1) return
       for (const file of (Array.isArray(saved.files) ? saved.files : []).slice(0, 200)) {
-        if (file && typeof file.id === 'string' && typeof file.path === 'string')
-          this.files.set(file.id, { ...file, lastOpened: Number(file.lastOpened) || 0 })
+        if (
+          file &&
+          typeof file.id === 'string' &&
+          /^[a-f0-9]{32}$/.test(file.id) &&
+          typeof file.path === 'string' &&
+          isAbsolute(file.path) &&
+          extname(file.path).toLowerCase() === '.pdf'
+        )
+          this.files.set(file.id, {
+            id: file.id,
+            path: file.path,
+            lastOpened: Number.isFinite(file.lastOpened) ? file.lastOpened : 0,
+          })
       }
       this.session = sanitizeSession(saved.session)
     } catch (error) {
@@ -47,8 +67,9 @@ export class ReaderStore {
     if (extname(canonical).toLowerCase() !== '.pdf') throw new Error('Please choose a PDF file.')
     const key = process.platform === 'win32' ? canonical.toLowerCase() : canonical
     const id = createHash('sha256').update(key).digest('hex').slice(0, 32)
-    const record = { id, path: canonical, lastOpened: Date.now() }
+    const record = this.files.get(id) ?? { id, path: canonical, lastOpened: 0 }
     const descriptor = await this.describe(record)
+    record.lastOpened = Date.now()
     this.files.set(id, record)
     await this.persist()
     return descriptor
@@ -74,7 +95,7 @@ export class ReaderStore {
     const record = this.files.get(id)
     if (!record) throw new Error('Unknown document. Open the PDF first.')
     const data = await readPdf(record.path)
-    if (!this.files.has(id)) throw new Error('Document access was cleared.')
+    if (this.files.get(id) !== record) throw new Error('Document access was cleared.')
     return data
   }
 
@@ -115,14 +136,7 @@ export class ReaderStore {
       files: keep,
       session: this.session,
     } satisfies SavedState)
-    this.queue = this.queue
-      .catch(() => {})
-      .then(async () => {
-        await mkdir(dirname(this.filename), { recursive: true })
-        const temporary = join(dirname(this.filename), 'reader-state.tmp')
-        await writeFile(temporary, contents, { mode: 0o600 })
-        await rename(temporary, this.filename)
-      })
+    this.queue = this.queue.catch(() => {}).then(() => writePrivateFile(this.filename, contents))
     return this.queue
   }
 }

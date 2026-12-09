@@ -3,7 +3,7 @@ import { X } from 'lucide-react'
 import { skins } from '../../../src/renderer/src/skins'
 import { zoomPreset, zoomPresets } from '../../../src/shared/types'
 import { chromeAPI } from './chrome'
-import { forgetPositions, type Preferences } from './storage'
+import { forgetPositions, type Preferences, type PreferencesPatch } from './storage'
 import { normalizeTitleDomains, titlePermissions, type TitleMode } from './title-rules'
 
 export function Settings({
@@ -13,7 +13,7 @@ export function Settings({
   onError,
 }: {
   preferences: Preferences
-  onChange(value: Preferences): void
+  onChange(patch: PreferencesPatch): Promise<void>
   onClose(): void
   onError(message: string): void
 }) {
@@ -25,6 +25,9 @@ export function Settings({
   const [titleDomains, setTitleDomains] = useState(preferences.titleDomains.join('\n'))
   const latestPreferences = useRef(preferences)
   latestPreferences.current = preferences
+  const save = (patch: PreferencesPatch) => {
+    void onChange(patch).catch((reason: Error) => onError(reason.message))
+  }
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     const element = dialog.current!
@@ -58,9 +61,7 @@ export function Settings({
         Colour theme
         <select
           value={preferences.theme}
-          onChange={(event) =>
-            onChange({ ...preferences, theme: event.target.value as Preferences['theme'] })
-          }
+          onChange={(event) => save({ theme: event.target.value as Preferences['theme'] })}
         >
           <option value="system">System</option>
           <option value="light">Light</option>
@@ -71,9 +72,7 @@ export function Settings({
         Skin
         <select
           value={preferences.skin}
-          onChange={(event) =>
-            onChange({ ...preferences, skin: event.target.value as Preferences['skin'] })
-          }
+          onChange={(event) => save({ skin: event.target.value as Preferences['skin'] })}
         >
           {skins.map((skin) => (
             <option key={skin.id} value={skin.id}>
@@ -86,9 +85,7 @@ export function Settings({
         Default zoom
         <select
           value={preferences.defaultZoom}
-          onChange={(event) =>
-            onChange({ ...preferences, defaultZoom: zoomPreset(event.target.value) })
-          }
+          onChange={(event) => save({ defaultZoom: zoomPreset(event.target.value) })}
         >
           {zoomPresets.map(([value, label]) => (
             <option key={value} value={value}>
@@ -169,7 +166,7 @@ export function Settings({
                 setMessage('Site access was not granted. Title settings were not changed.')
                 return
               }
-              onChange({ ...latestPreferences.current, titleMode, titleDomains: domains })
+              await onChange({ titleMode, titleDomains: domains })
               setMessage('Tab title settings saved.')
             } catch (reason) {
               setMessage((reason as Error).message)
@@ -185,7 +182,7 @@ export function Settings({
         <input
           type="checkbox"
           checked={preferences.remember}
-          onChange={(event) => onChange({ ...preferences, remember: event.target.checked })}
+          onChange={(event) => save({ remember: event.target.checked })}
         />
         Remember reading positions on this device
       </label>

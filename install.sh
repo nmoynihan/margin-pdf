@@ -69,9 +69,7 @@ if ! node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0
   exit 1
 fi
 
-if [[ ! -d node_modules ]]; then
-  npm ci
-fi
+npm ci
 echo 'Building Margin PDF…'
 npm run dist:arch
 

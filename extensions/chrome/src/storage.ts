@@ -1,5 +1,5 @@
 import { sanitizeSession } from '../../../src/shared/session'
-import { isPdfMark } from '../../../src/shared/marks'
+import { cleanPdfMark, isMarkKey, isPdfMark } from '../../../src/shared/marks'
 import type { ReaderHost } from '../../../src/shared/reader-host'
 import {
   defaultZoomPreset,
@@ -18,7 +18,10 @@ export interface Preferences {
   remember: boolean
   titleMode: TitleMode
   titleDomains: string[]
+  historyGeneration: string
 }
+
+export type PreferencesPatch = Partial<Omit<Preferences, 'historyGeneration'>>
 export const defaultPreferences: Preferences = {
   theme: 'system',
   skin: 'classic',
@@ -26,15 +29,22 @@ export const defaultPreferences: Preferences = {
   remember: false,
   titleMode: 'website',
   titleDomains: ['arxiv.org'],
+  historyGeneration: '',
 }
 
-export async function readPreferences(): Promise<Preferences> {
-  const { preferences } = await chromeAPI.storage.local.get('preferences')
-  const value = (preferences ?? {}) as Partial<Preferences>
-  const clean = sanitizeSession({ version: 1, ...value })
+export function normalizePreferences(preferences: unknown, generation: unknown): Preferences {
+  const value = (
+    preferences && typeof preferences === 'object' ? preferences : {}
+  ) as Partial<Preferences>
+  const clean = sanitizeSession({
+    version: 1,
+    theme: value.theme,
+    skin: value.skin,
+    defaultZoom: value.defaultZoom,
+  })
   let titleDomains = defaultPreferences.titleDomains
   try {
-    if (Array.isArray(value.titleDomains))
+    if (Array.isArray(value.titleDomains) && value.titleDomains.length <= 100)
       titleDomains = normalizeTitleDomains(
         value.titleDomains.filter((entry) => typeof entry === 'string').join('\n'),
       )
@@ -49,7 +59,16 @@ export async function readPreferences(): Promise<Preferences> {
     titleMode:
       value.titleMode === 'all' || value.titleMode === 'domains' ? value.titleMode : 'website',
     titleDomains,
+    historyGeneration: typeof generation === 'string' ? generation : '',
   }
+}
+
+export async function readPreferences(): Promise<Preferences> {
+  const { preferences, historyGeneration } = await chromeAPI.storage.local.get([
+    'preferences',
+    'historyGeneration',
+  ])
+  return normalizePreferences(preferences, historyGeneration)
 }
 
 export async function readPosition(id: string): Promise<TabSnapshot | undefined> {
@@ -60,49 +79,19 @@ export async function readPosition(id: string): Promise<TabSnapshot | undefined>
   return snapshot?.documentId === id ? snapshot : undefined
 }
 
-// Serialize writes and deletion so disabling history cannot race a pending position write.
-let writes = Promise.resolve()
-export function savePosition(snapshot: TabSnapshot): Promise<void> {
-  writes = writes
-    .catch(() => {})
-    .then(async () => {
-      if (!(await readPreferences()).remember) return
-      await chromeAPI.storage.local.set({
-        [`position:${snapshot.documentId}`]: { snapshot, updated: Date.now() },
-      })
-      // Another reader tab may have disabled history during this asynchronous write.
-      if (!(await readPreferences()).remember) {
-        await chromeAPI.storage.local.remove(`position:${snapshot.documentId}`)
-        return
-      }
-      const keys = (await chromeAPI.storage.local.getKeys()).filter((key) =>
-        key.startsWith('position:'),
-      )
-      const all = await chromeAPI.storage.local.get(keys)
-      const old = Object.entries(all)
-        .sort(
-          (a, b) =>
-            Number((b[1] as { updated: number }).updated) -
-            Number((a[1] as { updated: number }).updated),
-        )
-        .slice(100)
-        .map(([key]) => key)
-      if (old.length) await chromeAPI.storage.local.remove(old)
-    })
-  return writes
+async function writePreferenceState(message: Record<string, unknown>) {
+  const reply = (await chromeAPI.runtime.sendMessage(message)) as { error?: string } | undefined
+  if (!reply) throw new Error('Could not reach the reader settings. Try again.')
+  if (reply.error) throw new Error(reply.error)
 }
 
-export function forgetPositions(): Promise<void> {
-  writes = writes
-    .catch(() => {})
-    .then(async () => {
-      const keys = (await chromeAPI.storage.local.getKeys()).filter((key) =>
-        key.startsWith('position:'),
-      )
-      if (keys.length) await chromeAPI.storage.local.remove(keys)
-    })
-  return writes
-}
+export const savePosition = (snapshot: TabSnapshot, generation: string) =>
+  writePreferenceState({ type: 'position-save', snapshot, generation })
+
+export const forgetPositions = () => writePreferenceState({ type: 'positions-clear' })
+
+export const savePreferences = (patch: PreferencesPatch) =>
+  writePreferenceState({ type: 'preferences-save', patch })
 
 const markPrefix = (key: string) => `mark:${key}:`
 
@@ -111,9 +100,12 @@ export const browserMarks: NonNullable<ReaderHost['marks']> = {
     const prefix = markPrefix(key)
     const keys = (await chromeAPI.storage.local.getKeys()).filter((name) => name.startsWith(prefix))
     const values = await chromeAPI.storage.local.get(keys)
-    return Object.values(values).filter(isPdfMark)
+    return Object.values(values).filter(isPdfMark).map(cleanPdfMark)
   },
-  put: (key, mark) => chromeAPI.storage.local.set({ [`${markPrefix(key)}${mark.id}`]: mark }),
+  put: async (key, mark) => {
+    if (!isMarkKey(key) || !isPdfMark(mark)) throw new Error('Invalid PDF mark')
+    await chromeAPI.storage.local.set({ [`${markPrefix(key)}${mark.id}`]: cleanPdfMark(mark) })
+  },
   remove: (key, id) => chromeAPI.storage.local.remove(`${markPrefix(key)}${id}`),
   watch(key, onChange) {
     const prefix = markPrefix(key)

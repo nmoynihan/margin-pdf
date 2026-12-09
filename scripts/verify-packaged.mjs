@@ -1,12 +1,29 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { listPackage } from '@electron/asar'
 import { spawn } from 'node:child_process'
 import { chromium, expect } from '@playwright/test'
 import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 
 const executable = process.argv[2]
+const resources =
+  process.platform === 'darwin'
+    ? join(dirname(executable), '..', 'Resources')
+    : join(dirname(executable), 'resources')
+const archiveFiles = listPackage(join(resources, 'app.asar')).map((name) =>
+  name.replaceAll('\\', '/'),
+)
+assert(
+  !archiveFiles.some((name) => name.startsWith('/node_modules/')),
+  'Redundant Node modules in app.asar',
+)
+assert(
+  !archiveFiles.some((name) => /\/quickjs-eval\.(js|wasm)$/.test(name)),
+  'Unexpected PDF JavaScript interpreter in app.asar',
+)
+assert(archiveFiles.includes('/out/renderer/THIRD_PARTY_NOTICES.txt'), 'Missing bundled licenses')
 const wire = await getCurrentFuseWire(executable)
 for (const name of [
   'RunAsNode',

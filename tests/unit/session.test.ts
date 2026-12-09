@@ -53,4 +53,9 @@ describe('session restoration', () => {
       initialPosition(),
     )
   })
+  it('rejects stored zoom values outside the usable range', () => {
+    for (const zoom of ['0', '0.00000000001', '1000', '9'.repeat(310), {}])
+      expect(sanitizePosition({ zoom }).zoom).toBe('page-width')
+    expect(sanitizePosition({ zoom: '5' }).zoom).toBe('5')
+  })
 })

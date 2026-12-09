@@ -5,8 +5,11 @@ directories:
   buildResources: resources
 files:
   - out/**
+  - LICENSE
   - package.json
   - resources/margin-pdf-icon.png
+  # The renderer and all its assets are already bundled by the build.
+  - '!node_modules{,/**}'
 asar: true
 electronFuses:
   runAsNode: false

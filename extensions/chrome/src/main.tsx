@@ -21,11 +21,12 @@ import {
 import { browserHost, setCurrentDocument } from './host'
 import {
   defaultPreferences,
-  forgetPositions,
   readPosition,
   readPreferences,
   savePosition,
+  savePreferences,
   type Preferences,
+  type PreferencesPatch,
 } from './storage'
 import { Settings } from './Settings'
 import { bindPdfZoom } from './zoom'
@@ -44,11 +45,14 @@ const nativePage = location.pathname.endsWith('/viewer.html')
 // Chrome's stream URL can be consumed exactly once. Cache the bootstrap promise,
 // including a rejection, so a React remount can never trigger a second fetch.
 let nativeDocument: Promise<BrowserDocument> | undefined
+const nativeRead = new AbortController()
 function openNative(): Promise<BrowserDocument> {
   return (nativeDocument ??= (async () => {
     if (!chromeAPI.mimeHandler) throw new Error('PDF integration requires Chrome 151 or later.')
     const stream = await chromeAPI.mimeHandler.getStreamInfo()
-    const bytes = await readPdfResponse(await fetch(stream.streamUrl))
+    const bytes = await readPdfResponse(
+      await fetch(stream.streamUrl, { signal: nativeRead.signal }),
+    )
     const url = new URL(stream.originalUrl)
     const descriptor = await describeBytes(
       bytes,
@@ -75,12 +79,14 @@ function Reader() {
   const printFocus = useRef<HTMLElement | null>(null)
   const handler = useRef<(command: AppCommand) => void>(() => {})
   const zoomHandler = useRef<((factor: number) => void) | null>(null)
-  const currentSnapshot = useRef<TabSnapshot | undefined>(undefined)
+  const currentSnapshot = useRef<{ snapshot: TabSnapshot; generation: string } | undefined>(
+    undefined,
+  )
   const currentPreferences = useRef(preferences)
   currentPreferences.current = preferences
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const job = useRef<AbortController | undefined>(undefined)
-  const openingSequence = useRef(0)
+  const openingFile = useRef(nativePage)
   const [instance, setInstance] = useState(0)
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null)
   const [paneToolbarTarget, setPaneToolbarTarget] = useState<HTMLDivElement | null>(null)
@@ -109,12 +115,13 @@ function Reader() {
   const adopt = useCallback(async (value: BrowserDocument, prefs: Preferences) => {
     const saved =
       prefs.remember && !value.initialPage ? await readPosition(value.descriptor.id) : undefined
-    value.initial = saved ?? newTabSnapshot(value.descriptor.id, prefs.defaultZoom)
-    if (value.initialPage) value.initial.panes[0].position.page = value.initialPage
+    const initial = saved ?? newTabSnapshot(value.descriptor.id, prefs.defaultZoom)
+    if (value.initialPage) initial.panes[0].position.page = value.initialPage
     clearTimeout(saveTimer.current)
-    currentSnapshot.current = value.initial
-    setCurrentDocument(value)
-    setSource(value)
+    currentSnapshot.current = { snapshot: initial, generation: prefs.historyGeneration }
+    const document = { ...value, initial }
+    setCurrentDocument(document)
+    setSource(document)
     setSidebar(null)
     setInstance((number) => number + 1)
     setError('')
@@ -123,7 +130,7 @@ function Reader() {
   useEffect(() => {
     let alive = true
     const changed = (changes: Record<string, unknown>, area: string) => {
-      if (area === 'local' && changes.preferences)
+      if (area === 'local' && (changes.preferences || changes.historyGeneration))
         void readPreferences()
           .then((value) => {
             if (alive) setPreferences(value)
@@ -144,6 +151,7 @@ function Reader() {
       } catch (reason) {
         if (alive) setError((reason as Error).message)
       } finally {
+        openingFile.current = false
         if (alive) setOpening(false)
       }
     })()
@@ -197,19 +205,24 @@ function Reader() {
   }, [preferences.theme, preferences.skin])
 
   const persist = useCallback((snapshot: TabSnapshot) => {
-    currentSnapshot.current = snapshot
+    const { remember, historyGeneration } = currentPreferences.current
+    currentSnapshot.current = { snapshot, generation: historyGeneration }
     clearTimeout(saveTimer.current)
-    if (currentPreferences.current.remember)
+    if (remember)
       saveTimer.current = setTimeout(
-        () => void savePosition(snapshot).catch((reason) => setError(reason.message)),
+        () =>
+          void savePosition(snapshot, historyGeneration).catch((reason) =>
+            setError(reason.message),
+          ),
         400,
       )
   }, [])
   useEffect(() => {
     const save = () => {
       clearTimeout(saveTimer.current)
-      if (currentSnapshot.current && currentPreferences.current.remember)
-        void savePosition(currentSnapshot.current).catch(() => {})
+      const saved = currentSnapshot.current
+      if (saved && currentPreferences.current.remember)
+        void savePosition(saved.snapshot, saved.generation).catch(() => {})
     }
     window.addEventListener('pagehide', save)
     const visibility = () => {
@@ -288,23 +301,25 @@ function Reader() {
   }, [])
 
   const openFile = async (file: File) => {
-    if (job.current || opening) return
-    const sequence = ++openingSequence.current
+    if (job.current || openingFile.current) return
+    openingFile.current = true
     setOpening(true)
     try {
       if (file.size > MAX_DOCUMENT_BYTES)
         throw new Error('PDFs larger than 128 MiB are not supported.')
       const bytes = new Uint8Array(await file.arrayBuffer())
       const descriptor = await describeBytes(bytes, file.name, 'Local PDF')
-      if (sequence === openingSequence.current)
-        await adopt({ bytes, descriptor, native: false }, currentPreferences.current)
+      await adopt({ bytes, descriptor, native: false }, currentPreferences.current)
     } catch (reason) {
       setError((reason as Error).message)
     } finally {
-      if (sequence === openingSequence.current) setOpening(false)
+      openingFile.current = false
+      setOpening(false)
     }
   }
   const sample = async () => {
+    if (job.current || openingFile.current) return
+    openingFile.current = true
     setOpening(true)
     try {
       const bytes = await readPdfResponse(await fetch(chromeAPI.runtime.getURL('sample.pdf')))
@@ -313,6 +328,7 @@ function Reader() {
     } catch (reason) {
       setError((reason as Error).message)
     } finally {
+      openingFile.current = false
       setOpening(false)
     }
   }
@@ -349,19 +365,24 @@ function Reader() {
       setProgress(undefined)
     }
   }
-  const changePreferences = (next: Preferences) => {
+  const changePreferences = async (patch: PreferencesPatch) => {
+    const next = { ...currentPreferences.current, ...patch }
     currentPreferences.current = next
     if (!next.remember) clearTimeout(saveTimer.current)
     setPreferences(next)
-    void chromeAPI.storage.local
-      .set({ preferences: next })
-      .then(() => (next.remember ? undefined : forgetPositions()))
-      .catch((reason) => setError(reason.message))
+    try {
+      await savePreferences(patch)
+    } catch (reason) {
+      void readPreferences().then(setPreferences, () => {})
+      throw reason
+    }
   }
-  const fallback = () =>
+  const fallback = () => {
+    nativeRead.abort()
     void chromeAPI.mimeHandler
       ?.abortAndFallbackToNativeHandler()
       .catch((reason) => setError(reason.message))
+  }
 
   return (
     <div

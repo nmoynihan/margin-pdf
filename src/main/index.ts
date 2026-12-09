@@ -12,7 +12,7 @@ import {
 } from 'electron'
 import { dirname, join, relative, resolve, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { mkdir, copyFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { ReaderStore } from './store'
@@ -21,6 +21,9 @@ import type { AppCommand, DesktopEvents, IpcRequests } from '../shared/types'
 import { productionCSP, validateArguments } from './security'
 import { zoomShortcut } from '../shared/shortcuts'
 import { MarkStore } from './MarkStore'
+import { writePrivateFile } from './atomic-file'
+import { externalUrl } from '../shared/external-url'
+import { MAX_OPEN_DOCUMENTS } from '../shared/limits'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const developmentURL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
@@ -62,7 +65,7 @@ function setCompact(value: boolean) {
   if (item) item.checked = value
   send('compact-mode', value)
 }
-let nativePrinting = false
+let nativePrint: symbol | undefined
 let draining = false
 
 function send<K extends keyof DesktopEvents>(channel: K, value: DesktopEvents[K]) {
@@ -76,11 +79,16 @@ const isPdfArgument = (value: string) => {
     return false
   }
 }
-let pendingPaths = process.argv.slice(app.isPackaged ? 1 : 2).filter(isPdfArgument)
+const argumentPaths = (args: string[], directory: string) =>
+  args.filter(isPdfArgument).map((path) => resolve(directory, nativePath(path)))
+let pendingPaths = argumentPaths(process.argv.slice(app.isPackaged ? 1 : 2), process.cwd())
 
 async function openPaths(paths: string[]) {
   const descriptors = []
-  for (const path of paths) {
+  const unique = [...new Set(paths)]
+  if (unique.length > MAX_OPEN_DOCUMENTS)
+    send('open-error', `You can open up to ${MAX_OPEN_DOCUMENTS} PDFs at a time.`)
+  for (const path of unique.slice(0, MAX_OPEN_DOCUMENTS)) {
     try {
       descriptors.push(await store.register(nativePath(path)))
     } catch (error) {
@@ -123,9 +131,9 @@ app.on('open-file', (event, path) => {
 const locked = app.requestSingleInstanceLock()
 if (!locked) app.quit()
 else {
-  app.on('second-instance', (_event, argv) => {
+  app.on('second-instance', (_event, argv, workingDirectory) => {
     if (argv.includes('--compact')) setCompact(true)
-    deliverPaths(argv.filter(isPdfArgument))
+    deliverPaths(argumentPaths(argv, workingDirectory))
   })
   void app.whenReady().then(async () => {
     store = new ReaderStore(join(app.getPath('userData'), 'reader-state.json'))
@@ -143,6 +151,8 @@ else {
       try {
         const url = new URL(request.url)
         if (url.host !== 'reader') return new Response('Not found', { status: 404 })
+        if (request.method !== 'GET' && request.method !== 'HEAD')
+          return new Response('Method not allowed', { status: 405 })
         const pathname = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)
         const file = resolve(assetRoot, `.${pathname}`)
         const relation = relative(assetRoot, file)
@@ -151,7 +161,10 @@ else {
         const response = await net.fetch(pathToFileURL(file).toString())
         const headers = new Headers(response.headers)
         headers.set('Content-Security-Policy', productionCSP)
-        return new Response(response.body, { status: response.status, headers })
+        return new Response(request.method === 'HEAD' ? null : response.body, {
+          status: response.status,
+          headers,
+        })
       } catch {
         return new Response('Not found', { status: 404 })
       }
@@ -172,7 +185,7 @@ else {
         const source = event.senderFrame?.url ?? ''
         const allowed =
           source === 'app://reader/index.html' ||
-          Boolean(developmentURL && new URL(source).origin === new URL(developmentURL).origin)
+          Boolean(developmentURL && URL.parse(source)?.origin === new URL(developmentURL).origin)
         if (
           event.sender !== window?.webContents ||
           event.senderFrame !== window.webContents.mainFrame ||
@@ -214,17 +227,11 @@ else {
       return result.canceled ? [] : openPaths(result.filePaths)
     })
     handle('open-sample', async () => {
-      const samples = join(app.getPath('userData'), 'Samples')
-      await mkdir(samples, { recursive: true })
-      const path = join(samples, 'Sample paper on PDF navigation.pdf')
-      await copyFile(join(here, '../renderer/sample.pdf'), path)
+      const path = join(app.getPath('userData'), 'Samples', 'Sample paper on PDF navigation.pdf')
+      await writePrivateFile(path, await readFile(join(here, '../renderer/sample.pdf')))
       return openPaths([path])
     })
-    handle('open-dropped', (paths: unknown) => {
-      if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string'))
-        throw new Error('Invalid file selection')
-      return openPaths(paths)
-    })
+    handle('open-dropped', openPaths)
     handle('reopen', (id: string) => store.reopen(id))
     handle('read-document', async (id: string) => {
       const bytes = await store.read(id)
@@ -243,16 +250,11 @@ else {
       else window?.close()
     })
     handle('clear-recent', (snapshot) => store.clearRecent(snapshot))
-    handle('open-external', async (value: unknown) => {
-      if (typeof value !== 'string' || value.length > 8192) throw new Error('Invalid link')
-      const url = new URL(value)
-      if (!['https:', 'http:', 'mailto:'].includes(url.protocol))
-        throw new Error('This link type is not supported.')
-      await shell.openExternal(url.toString())
-    })
+    handle('open-external', (value) => shell.openExternal(externalUrl(value)))
     handle('print', async () => {
-      if (nativePrinting) return { success: false, reason: 'A print job is already active.' }
-      nativePrinting = true
+      if (nativePrint) return { success: false, reason: 'A print job is already active.' }
+      const job = Symbol('native print')
+      nativePrint = job
       try {
         return await new Promise<{ success: boolean; reason?: string }>((resolvePrint) => {
           window!.webContents.print(
@@ -261,7 +263,7 @@ else {
           )
         })
       } finally {
-        nativePrinting = false
+        if (nativePrint === job) nativePrint = undefined
       }
     })
     handle('toggle-fullscreen', () => window?.setFullScreen(!window.isFullScreen()))
@@ -325,7 +327,7 @@ else {
     function restart(safe: boolean, replace = false) {
       safeMode = safe
       rendererReady = false
-      nativePrinting = false
+      nativePrint = undefined
       if (window && (replace || window.webContents.isCrashed())) {
         const previous = window
         createWindow()
@@ -336,7 +338,7 @@ else {
     let recovering = false
     async function offerRecovery(unresponsive = false) {
       rendererReady = false
-      nativePrinting = false
+      nativePrint = undefined
       if (!window || recovering) return
       recovering = true
       try {
@@ -389,6 +391,7 @@ else {
           contextIsolation: true,
           sandbox: true,
           webSecurity: true,
+          webviewTag: false,
           spellcheck: false,
         },
       })
@@ -419,7 +422,8 @@ else {
         send('app-command', shortcut)
       })
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-      window.webContents.on('will-navigate', (event) => event.preventDefault())
+      window.webContents.on('will-frame-navigate', (event) => event.preventDefault())
+      window.webContents.on('will-redirect', (event) => event.preventDefault())
       window.once('ready-to-show', () => window?.show())
       window.on('close', (event) => {
         if (!rendererReady || closing) return

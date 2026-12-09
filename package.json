@@ -1,7 +1,7 @@
 {
   "name": "margin-pdf",
   "productName": "Margin PDF",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Margin PDF: A reader built for papers.",
   "author": {
     "name": "Nathan Moynihan",
@@ -45,7 +45,7 @@
   },
   "dependencies": {
     "lucide-react": "1.63.0",
-    "pdfjs-dist": "6.4.299",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -60,7 +60,7 @@
     "@vitejs/plugin-react": "6.1.2",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.0",
-    "electron": "45.1.0",
+    "electron": "45.6.2",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
     "esbuild": "^0.28.2",
@@ -77,5 +77,10 @@
   },
   "bugs": {
     "url": "https://github.com/nmoynihan/margin-pdf/issues"
+  },
+  "overrides": {
+    "tar": "8.1.5",
+    "cross-spawn": "7.1.2",
+    "minimatch@>=7 <11.0.8": "11.0.12"
   }
 }

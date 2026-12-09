@@ -107,3 +107,30 @@ it('enforces the aggregate byte budget without allocating oversized buffers', as
   const third = await startDocument({ ...descriptor(3), size }, () => {}).promise
   await Promise.all([second.destroy(), third.destroy()])
 })
+
+it('disposes a worker that arrives after its document load was cancelled', async () => {
+  const host = createDesktopHost()
+  const dispose = vi.fn()
+  let provideWorker!: (worker: { port: Worker; dispose(): void }) => void
+  const createWorker = vi.fn(
+    () =>
+      new Promise<{ port: Worker; dispose(): void }>((resolve) => {
+        provideWorker = resolve
+      }),
+  )
+  configureReaderHost({ ...host, createWorker })
+  vi.stubGlobal('window', {
+    desktop: { readDocument: vi.fn(async () => ({ bytes: new Uint8Array(10) })) },
+  })
+  try {
+    const task = startDocument(descriptor(11), () => {})
+    const cancelled = expect(task.promise).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(createWorker).toHaveBeenCalledOnce())
+    await task.cancel()
+    provideWorker({ port: new Worker('app://reader/worker.js'), dispose })
+    await cancelled
+    expect(dispose).toHaveBeenCalledOnce()
+  } finally {
+    configureReaderHost(host)
+  }
+})

@@ -30,7 +30,7 @@ Select PDF text, then choose **More reader actions → Highlights and notes** to
 
 Use Chrome’s Reload to obtain a new copy from the source. Desktop file watching and SyncTeX are not available in the extension. PDFs are limited to 128 MiB. Printing prepares pages sequentially using one reusable canvas and compressed image tiles at 150 DPI; it has no page-count or combined raster-area cutoff. The working canvas is bounded to 8,388,608 pixels per tile, and large sheets use multiple tiles.
 
-In **Reader settings → PDF tab titles**, choose whether full-page PDFs retain the website title or use the PDF metadata title. You can restrict this to a domain list (prefilled with `arxiv.org`, including subdomains) or apply it to all HTTP/HTTPS sites. Click **Apply title settings** and grant Chrome's site-access request. The option starts off. Embedded PDFs preserve the host page's title. Settings also link to the GitHub repository.
+In **Reader settings → PDF tab titles**, choose whether full-page PDFs retain the website title or use the PDF metadata title. You can restrict this to a domain list (prefilled with `arxiv.org`, including subdomains) or apply it to all HTTP/HTTPS sites. Click **Apply title settings** and grant Chrome's site-access request. Applying **Keep website title** restores open tab titles and revokes the optional grant. Embedded PDFs preserve the host page's title.
 
 ## Privacy and packaging
 
@@ -39,7 +39,7 @@ The required permissions are `storage` for preferences, saved highlights and not
 `npm run dist:chrome` builds a ZIP with `manifest.json` at its root:
 
 ```text
-dist/margin-pdf-chrome-0.4.1.zip
+dist/margin-pdf-chrome-0.5.0.zip
 ```
 
 Upload this ZIP to the Chrome Web Store developer dashboard. See [STORE_LISTING.md](STORE_LISTING.md) for listing copy, permission justification, screenshots, and remaining account/hosting steps. Store approval is determined by Google; building the package does not publish it.

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, rm, writeFile, open } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile, open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { ReaderStore } from '../../src/main/store'
@@ -97,4 +97,19 @@ it('rejects sparse oversized input at registration and rechecks files that grew 
   await file.close()
   await expect(store.read(id)).rejects.toThrow('128 MiB')
   await expect(store.register(paper)).rejects.toThrow('128 MiB')
+})
+
+it('rejects a non-file at a previously registered location and accepts a later regular file', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'margin-pdf-regular-'))
+  temporary.push(directory)
+  const path = join(directory, 'paper.pdf')
+  await writeFile(path, '%PDF-first')
+  const store = new ReaderStore(join(directory, 'state.json'))
+  const { id } = await store.register(path)
+  await rm(path)
+  await mkdir(path)
+  await expect(store.read(id)).rejects.toThrow()
+  await rm(path, { recursive: true })
+  await writeFile(path, '%PDF-second')
+  expect((await store.read(id)).toString()).toBe('%PDF-second')
 })

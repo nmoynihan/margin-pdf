@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cp, mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DOMMatrix } from '@napi-rs/canvas'
@@ -17,7 +17,7 @@ import { pagePointFromClient, viewportRectFromTarget } from '../../src/renderer/
 
 let directory: string
 beforeAll(async () => {
-  directory = await mkdtemp(join(tmpdir(), 'margin latex '))
+  directory = await realpath(await mkdtemp(join(tmpdir(), 'margin latex ')))
 })
 afterAll(async () => {
   await rm(directory, { recursive: true, force: true })
@@ -42,6 +42,22 @@ it('resolves root directives and conventional output directories, and detects cy
   expect(conventionalPdf(join(directory, 'root.tex'), '%TMPDIR%')).toBeUndefined()
   await writeFile(join(directory, 'root.tex'), '% !TeX root = part.tex\n')
   await expect(sourceRoot(join(directory, 'part.tex'))).rejects.toThrow('cycle')
+})
+
+it('keeps reported source paths and root directives inside the associated project', async () => {
+  const project = join(directory, 'scope')
+  await mkdir(project)
+  const source = join(project, 'chapter.tex')
+  const outside = join(directory, 'separate.tex')
+  await writeFile(source, '% !TeX root = ../separate.tex\n')
+  await writeFile(outside, '\\documentclass{article}\n')
+  await expect(sourceRoot(source)).rejects.toThrow('outside the source project')
+  await expect(resolveInput(outside, project, join(project, 'main.pdf'), [])).rejects.toThrow(
+    'unavailable in this project',
+  )
+  await expect(resolveInput('chapter.tex', project, join(project, 'main.pdf'), [])).resolves.toBe(
+    source,
+  )
 })
 
 describe('PDF.js coordinate conversion', () => {

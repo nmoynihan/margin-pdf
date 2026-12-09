@@ -2,11 +2,13 @@
 export const MAX_DOCUMENT_BYTES = 128 * 1024 * 1024
 export const MAX_LOADED_BYTES = 256 * 1024 * 1024
 export const MAX_LOADED_DOCUMENTS = 8
+export const MAX_OPEN_DOCUMENTS = 100
 export const LOAD_CONCURRENCY = 2
 export const MAX_PAGE_PIXELS = 8 * 1024 * 1024
 export const MAX_CANVAS_DIMENSION = 8192
 export const PRINT_SCALE = 150 / 72
 export const MAX_PRINT_PAGE_POINTS = 200 * 72
+export const MAX_PRINT_BYTES = 512 * 1024 * 1024
 
 export function printPageSize(width: number, height: number) {
   if (

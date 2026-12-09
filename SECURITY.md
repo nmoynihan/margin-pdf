@@ -2,11 +2,15 @@
 
 Margin PDF runs offline. PDF files are untrusted input to Electron/Chromium and PDF.js. Input and raster budgets reduce accidental resource spikes; they are not a guarantee against parser defects or a bound on process memory. Keep the operating system, Electron and PDF.js patched.
 
+PDF opening has a 128 MiB input limit and a 45-second parsing deadline that pauses for password entry. Print preparation retains up to 512 MiB of encoded page tiles. Chrome renders the browser-provided stream with a local-only resource policy. VS Code parses and renders PDFs in webview workers. SyncTeX runs the system tool after a navigation request in a trusted project.
+
 Report ordinary bugs through [GitHub Issues](https://github.com/nmoynihan/margin-pdf/issues). Report suspected vulnerabilities privately to [the maintainer](https://github.com/nmoynihan), using the contact address on that public profile, and avoid attaching private documents to public reports.
 
 ## Security updates
 
 The release maintainer must monitor Electron security releases, Chromium advisories affecting the bundled Electron version, Mozilla PDF.js advisories, and GitHub/npm dependency advisories weekly and before every release. Run `npm audit` and review upstream release notes; a clean dependency audit alone is insufficient. Triage active exploitation or critical parser/sandbox issues immediately, suspend affected downloads if necessary, and aim to publish a tested patch within 48 hours. Track other security fixes within seven days. These are project targets, not an assurance that a staffed response team exists.
+
+The release workflow rejects high and critical npm advisories in the full dependency tree, including build tools. Review the current Electron stable release separately because Electron bundles its own Chromium and Node.js.
 
 Update pinned dependencies and the lockfile together. Run unit, Electron integration, production build, formatting, and fresh packaged smoke checks. Test password retry, offline worker/assets, navigation, session restoration and printing on each release platform. Recheck fuses after Electron upgrades. Review the source and permissions of CI action updates before replacing their pinned commit hashes. The workflow pins checkout v4.3.1, setup-node v4.4.0 and upload-artifact v4.6.2; keep repository-token permissions read-only and signing secrets out of pull-request jobs.
 

@@ -28,6 +28,7 @@ import {
   defaultZoomPreset,
 } from '../../shared/types'
 import { sanitizeSession } from '../../shared/session'
+import { MAX_OPEN_DOCUMENTS } from '../../shared/limits'
 import { readingShortcut, zoomShortcut } from '../../shared/shortcuts'
 import { DocumentTab, newTabSnapshot } from './components/DocumentTab'
 import { preparePrint } from './pdf/printing'
@@ -85,8 +86,13 @@ export default function App() {
       setError(message.replace(/^Error invoking remote method '[^']+': Error: /, '')),
     [],
   )
-  const snapshot = useCallback(
-    (): SessionSnapshot => ({
+  const snapshot = useCallback((): SessionSnapshot => {
+    const open = new Set(current.current.tabs.map((tab) => tab.descriptor.id))
+    for (const id of snapshots.current.keys()) {
+      if (snapshots.current.size <= MAX_OPEN_DOCUMENTS) break
+      if (!open.has(id)) snapshots.current.delete(id)
+    }
+    return {
       version: 1,
       tabs: current.current.tabs.map(
         (tab) => snapshots.current.get(tab.descriptor.id) ?? tab.initial,
@@ -97,10 +103,9 @@ export default function App() {
       layout: current.current.layout,
       defaultZoom: current.current.defaultZoom,
       sidebar: current.current.sidebar,
-      rememberedTabs: [...snapshots.current.values()].slice(-100),
-    }),
-    [],
-  )
+      rememberedTabs: [...snapshots.current.values()],
+    }
+  }, [])
   const scheduleSave = useCallback(() => {
     if (!initialized.current) return
     clearTimeout(saveTimer.current)
@@ -112,6 +117,7 @@ export default function App() {
   }, [snapshot, notify])
   const updateSnapshot = useCallback(
     (next: TabSnapshot) => {
+      snapshots.current.delete(next.documentId)
       snapshots.current.set(next.documentId, next)
       scheduleSave()
     },
@@ -127,25 +133,36 @@ export default function App() {
 
   const addFiles = (files: DocumentDescriptor[]) => {
     if (!files.length) return
-    setTabs((previous) => {
-      const next = [...previous]
-      for (const descriptor of files)
-        if (!next.some((tab) => tab.descriptor.id === descriptor.id)) {
-          const initial =
-            snapshots.current.get(descriptor.id) ??
-            newTabSnapshot(descriptor.id, current.current.defaultZoom)
-          snapshots.current.set(descriptor.id, initial)
-          next.push({ descriptor, initial })
+    const next = [...current.current.tabs]
+    const added = new Map<string, DocumentDescriptor>()
+    for (const descriptor of files) {
+      if (!next.some((tab) => tab.descriptor.id === descriptor.id)) {
+        if (next.length >= MAX_OPEN_DOCUMENTS) {
+          notify(`You can open up to ${MAX_OPEN_DOCUMENTS} PDFs at a time.`)
+          continue
         }
-      return next
-    })
+        const initial =
+          snapshots.current.get(descriptor.id) ??
+          newTabSnapshot(descriptor.id, current.current.defaultZoom)
+        snapshots.current.set(descriptor.id, initial)
+        next.push({ descriptor, initial })
+      }
+      added.delete(descriptor.id)
+      added.set(descriptor.id, descriptor)
+    }
+    if (!added.size) return
+    const opened = [...added.values()]
+    current.current.tabs = next
+    current.current.activeId = opened.at(-1)!.id
+    setTabs(next)
     setRecent((previous) =>
-      [...files]
+      opened
+        .slice()
         .reverse()
-        .concat(previous.filter((file) => !files.some((open) => open.id === file.id)))
+        .concat(previous.filter((file) => !added.has(file.id)))
         .slice(0, 30),
     )
-    setActiveId(files.at(-1)!.id)
+    setActiveId(current.current.activeId)
   }
   addFilesRef.current = addFiles
   const choose = () => {
@@ -196,9 +213,18 @@ export default function App() {
     }
     const previous = current.current.tabs
     const index = previous.findIndex((tab) => tab.descriptor.id === id)
-    setTabs(previous.filter((tab) => tab.descriptor.id !== id))
-    if (current.current.activeId === id)
-      setActiveId(previous[index - 1]?.descriptor.id ?? previous[index + 1]?.descriptor.id ?? null)
+    current.current.tabs = previous.filter((tab) => tab.descriptor.id !== id)
+    setTabs(current.current.tabs)
+    setTitles((titles) => {
+      const remaining = { ...titles }
+      delete remaining[id]
+      return remaining
+    })
+    if (current.current.activeId === id) {
+      current.current.activeId =
+        previous[index - 1]?.descriptor.id ?? previous[index + 1]?.descriptor.id ?? null
+      setActiveId(current.current.activeId)
+    }
   }
   commandRef.current = (command) => {
     const state = current.current
@@ -263,14 +289,25 @@ export default function App() {
               initial:
                 snapshots.current.get(file.id) ?? newTabSnapshot(file.id, restored.defaultZoom),
             })
-        setTabs((previous) => [
-          ...restoredTabs,
-          ...previous.filter(
-            (tab) => !restoredTabs.some((restored) => restored.descriptor.id === tab.descriptor.id),
-          ),
-        ])
+        const launchId = boot.launchFiles.at(-1)?.id
+        if (restoredTabs.length > MAX_OPEN_DOCUMENTS) {
+          const lastLaunch = restoredTabs.find((tab) => tab.descriptor.id === launchId)
+          restoredTabs.splice(MAX_OPEN_DOCUMENTS)
+          if (lastLaunch && !restoredTabs.includes(lastLaunch))
+            restoredTabs[MAX_OPEN_DOCUMENTS - 1] = lastLaunch
+          notify(`You can open up to ${MAX_OPEN_DOCUMENTS} PDFs at a time.`)
+        }
+        setTabs((previous) =>
+          [
+            ...restoredTabs,
+            ...previous.filter(
+              (tab) =>
+                !restoredTabs.some((restored) => restored.descriptor.id === tab.descriptor.id),
+            ),
+          ].slice(0, MAX_OPEN_DOCUMENTS),
+        )
         setActiveId(
-          boot.launchFiles.at(-1)?.id ??
+          launchId ??
             (restoredTabs.some((tab) => tab.descriptor.id === restored.activeDocumentId)
               ? restored.activeDocumentId
               : (restoredTabs[0]?.descriptor.id ?? null)),

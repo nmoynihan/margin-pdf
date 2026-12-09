@@ -44,7 +44,7 @@ vi.mock('vscode', () => {
       active: vscode.Position
       constructor(
         anchorLine: number,
-        anchorCharacter: number,
+        _anchorCharacter: number,
         activeLine: number,
         activeCharacter: number,
       ) {

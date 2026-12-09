@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — 2026-12-09
+
+- Updated the desktop runtime to Electron 45.6.2 and the PDF renderer in every edition to PDF.js 6.5.438.
+- Restricted PDF links and renderer network access, hardened local file and profile handling, and bounded PDF opening and print preparation.
+- Chrome clears reading history across tabs consistently and revokes optional site access when PDF tab titles are turned off.
+- VS Code confines SyncTeX source navigation to the associated project and reads PDF geometry in a sandboxed worker.
+- Release CI checks build dependencies for high and critical advisories and verifies the platform and version of release artifacts by filename.
+
 ## 0.4.1 — 2026-12-09
 
 - Rewrote the project README with shorter installation and build instructions.

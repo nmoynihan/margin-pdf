@@ -20,6 +20,13 @@ interface ZoomChange {
   zoomSettings: ZoomSettings
 }
 
+interface StorageArea {
+  get(keys?: string | string[] | null): Promise<Record<string, unknown>>
+  getKeys(): Promise<string[]>
+  set(values: Record<string, unknown>): Promise<void>
+  remove(keys: string | string[]): Promise<void>
+}
+
 interface ChromeAPI {
   runtime: {
     getURL(path: string): string
@@ -36,13 +43,15 @@ interface ChromeAPI {
   permissions: {
     request(permissions: { origins: string[] }): Promise<boolean>
     contains(permissions: { origins: string[] }): Promise<boolean>
+    getAll(): Promise<{ origins?: string[] }>
+    remove(permissions: { origins: string[] }): Promise<boolean>
   }
   scripting: {
     executeScript(options: {
-      target: { tabId: number; frameIds: number[] }
-      func: (title: string | null, originalUrl: string) => boolean
-      args: [string | null, string]
-    }): Promise<Array<{ result?: boolean }>>
+      target: { tabId: number; frameIds: number[] } | { tabId: number; documentIds: string[] }
+      func: (title: string | null, originalUrl: string | null) => boolean
+      args: [string | null, string | null]
+    }): Promise<Array<{ result?: boolean; documentId: string }>>
   }
   action: { onClicked: { addListener(callback: () => void): void } }
   tabs: {
@@ -50,6 +59,7 @@ interface ChromeAPI {
     getCurrent(): Promise<{ id?: number } | undefined>
     getZoomSettings(tabId: number): Promise<ZoomSettings>
     setZoomSettings(tabId: number, settings: ZoomSettings): Promise<void>
+    onRemoved: { addListener(callback: (tabId: number) => void): void }
     onZoomChange: {
       addListener(callback: (change: ZoomChange) => void): void
       removeListener(callback: (change: ZoomChange) => void): void
@@ -60,12 +70,10 @@ interface ChromeAPI {
       addListener(callback: (changes: Record<string, unknown>, area: string) => void): void
       removeListener(callback: (changes: Record<string, unknown>, area: string) => void): void
     }
-    local: {
-      get(keys?: string | string[] | null): Promise<Record<string, unknown>>
-      getKeys(): Promise<string[]>
-      set(values: Record<string, unknown>): Promise<void>
-      remove(keys: string | string[]): Promise<void>
+    local: StorageArea & {
+      setAccessLevel(options: { accessLevel: 'TRUSTED_CONTEXTS' }): Promise<void>
     }
+    session: StorageArea
   }
   mimeHandler?: {
     getStreamInfo(): Promise<StreamInfo>

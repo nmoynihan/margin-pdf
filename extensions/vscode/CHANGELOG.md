@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-09
+
+- Updated PDF.js to 6.5.438 and moved SyncTeX page geometry parsing into a sandboxed webview worker.
+- SyncTeX follows TeX root directives and opens source files within the associated project. New requests cancel superseded lookups.
+- Transfer PDF data as binary and tighten webview message, resource, and external-link handling.
+
 ## 0.4.1 — 2026-12-09
 
 - Updated the project README with shorter installation and build instructions.

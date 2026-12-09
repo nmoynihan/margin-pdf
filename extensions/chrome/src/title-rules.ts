@@ -1,6 +1,7 @@
 export type TitleMode = 'website' | 'domains' | 'all'
 
 export function normalizeTitleDomains(input: string): string[] {
+  if (input.length > 26_000) throw new Error('Use at most 100 domains.')
   const domains = input
     .split(/[\s,]+/)
     .filter(Boolean)
@@ -22,8 +23,7 @@ export function normalizeTitleDomains(input: string): string[] {
         url.search ||
         url.hash ||
         host.length > 253 ||
-        !/^[a-z0-9]+(?:[a-z0-9.-]*[a-z0-9])?$/.test(host) ||
-        host.includes('..')
+        !host.split('.').every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))
       )
         throw new Error(`Enter a domain without a path or port: ${entry}`)
       return host

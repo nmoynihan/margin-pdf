@@ -18,6 +18,7 @@ import { DestinationResolver } from './destinations'
 const loads = new TaskGate(LOAD_CONCURRENCY)
 let retainedBytes = 0
 const retainedDocuments = new Map<string, number>()
+const LOAD_TIMEOUT_MS = 45_000
 
 export interface LoadedDocument {
   descriptor: DocumentDescriptor
@@ -37,14 +38,28 @@ export function startDocument(
   let loadingTask: PDFDocumentLoadingTask | undefined
   let workerResource: Awaited<ReturnType<ReturnType<typeof readerHost>['createWorker']>> | undefined
   let worker: PDFWorker | undefined
-  const destroy = async () => {
-    try {
-      await loadingTask?.destroy()
-    } finally {
-      worker?.destroy()
-      workerResource?.dispose()
-      releaseBudget()
-    }
+  let disposal: Promise<void> | undefined
+  const destroy = () => {
+    return (disposal ??= (async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        if (loadingTask)
+          await Promise.race([
+            loadingTask.destroy(),
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, 1500)
+            }),
+          ])
+      } finally {
+        clearTimeout(timer)
+        try {
+          worker?.destroy()
+        } finally {
+          workerResource?.dispose()
+          releaseBudget()
+        }
+      }
+    })())
   }
   const abort = new AbortController()
   let reserved = false
@@ -81,8 +96,12 @@ export function startDocument(
       retainedBytes += data.byteLength - reservedBytes
       reservedBytes = data.byteLength
       // Explicit local worker avoids PDF.js's blob wrapper for custom app:// origins.
-      workerResource = await host.createWorker()
-      abort.signal.throwIfAborted()
+      const resource = await host.createWorker()
+      if (abort.signal.aborted) {
+        resource.dispose()
+        abort.signal.throwIfAborted()
+      }
+      workerResource = resource
       // @ts-expect-error PDF.js runtime accepts Worker; its constructor declaration infers null.
       worker = new PDFWorker({ port: workerResource.port })
       loadingTask = getDocument({
@@ -97,17 +116,49 @@ export function startDocument(
         enableXfa: false,
         canvasMaxAreaInBytes: 32 * 1024 * 1024,
       })
-      loadingTask.onPassword = (submit: (value: string) => void, reason: number) =>
-        onPassword(submit, reason === 2)
-      const pdf = await loadingTask.promise
-      const [metadata, outline, labels] = await Promise.allSettled([
-        pdf.getMetadata(),
-        pdf.getOutline(),
-        pdf.getPageLabels(),
-      ])
+      const task = loadingTask
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const arm = () => {
+        clearTimeout(timer)
+        timer = setTimeout(
+          () => abort.abort(new Error('The PDF took too long to open. Try opening it again.')),
+          LOAD_TIMEOUT_MS,
+        )
+      }
+      task.onPassword = (submit: (value: string) => void, reason: number) => {
+        clearTimeout(timer)
+        onPassword((value) => {
+          if (abort.signal.aborted) return
+          arm()
+          submit(value)
+        }, reason === 2)
+      }
+      const timedOut = new Promise<never>((_resolve, reject) => {
+        abort.signal.addEventListener('abort', () => reject(abort.signal.reason), { once: true })
+      })
+      arm()
+      const { pdf, metadata, outline, labels } = await Promise.race([
+        task.promise.then(async (pdf) => {
+          const [metadata, outline, labels] = await Promise.allSettled([
+            pdf.getMetadata(),
+            pdf.getOutline(),
+            pdf.getPageLabels(),
+          ])
+          return { pdf, metadata, outline, labels }
+        }),
+        timedOut,
+      ]).finally(() => clearTimeout(timer))
       const info =
-        metadata.status === 'fulfilled' ? (metadata.value.info as { Title?: string }) : null
-      const title = info?.Title?.trim() || descriptor.name.replace(/\.pdf$/i, '')
+        metadata.status === 'fulfilled' ? (metadata.value.info as { Title?: unknown }) : null
+      const visibleTitle = (value: string) =>
+        value
+          .slice(0, 1024)
+          .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ')
+          .trim()
+      const title =
+        (typeof info?.Title === 'string' && visibleTitle(info.Title)) ||
+        visibleTitle(descriptor.name.replace(/\.pdf$/i, '')) ||
+        'Document'
       const resolver = new DestinationResolver(pdf)
       return {
         descriptor,

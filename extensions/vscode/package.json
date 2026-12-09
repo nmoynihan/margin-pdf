@@ -2,7 +2,7 @@
   "name": "margin-pdf-reader",
   "displayName": "Margin PDF",
   "description": "Margin PDF: A reader built for papers.",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "publisher": "margin-pdf",
   "license": "MIT",
   "engines": {

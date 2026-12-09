@@ -1,8 +1,15 @@
 import { execFile } from 'node:child_process'
+import { constants } from 'node:fs'
+import { access, stat } from 'node:fs/promises'
+import { basename, delimiter, extname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import type { PdfPoint, SyncTarget } from '../../../src/shared/reader-host'
+import { TaskGate } from '../../../src/shared/limits'
 
 const execute = promisify(execFile)
+const commands = new TaskGate(1)
+const numeric = (value: string | undefined) => (value ? Number(value) : NaN)
+const positiveInteger = (value: number) => Number.isSafeInteger(value) && value > 0
 
 export function records(output: string): Array<Record<string, string>> {
   const result: Array<Record<string, string>> = []
@@ -28,30 +35,37 @@ export function records(output: string): Array<Record<string, string>> {
 
 export function parseForward(output: string): Omit<SyncTarget, 'requestId'> {
   const record = records(output).find(
-    (r) => Number(r.Page) > 0 && Number.isFinite(Number(r.x)) && Number.isFinite(Number(r.y)),
+    (r) =>
+      positiveInteger(numeric(r.Page)) &&
+      Number.isFinite(numeric(r.x)) &&
+      Number.isFinite(numeric(r.y)),
   )
   if (!record)
     throw new Error(
       'No matching PDF location. Rebuild with -synctex=1, or associate this source with the correct PDF.',
     )
-  const height = Math.abs(Number(record.H) || 10)
-  const width = Math.abs(Number(record.W) || 12)
+  const valueOr = (value: string | undefined, fallback: number) => {
+    const number = numeric(value)
+    return Number.isFinite(number) ? number : fallback
+  }
+  const height = Math.abs(valueOr(record.H, 10)) || 10
+  const width = Math.abs(valueOr(record.W, 12)) || 12
   return {
     page: Number(record.Page),
-    x: Number.isFinite(Number(record.h)) ? Number(record.h) : Number(record.x),
-    y: Number.isFinite(Number(record.v)) ? Number(record.v) - height : Number(record.y),
+    x: valueOr(record.h, Number(record.x)),
+    y: valueOr(record.v, Number(record.y) + height) - height,
     width,
     height,
   }
 }
 
 export function parseReverse(output: string) {
-  const record = records(output).find((r) => r.Input && Number(r.Line) > 0)
+  const record = records(output).find((r) => r.Input && positiveInteger(numeric(r.Line)))
   if (!record) throw new Error('No matching source location. Rebuild the project with -synctex=1.')
   return {
     input: record.Input,
     line: Number(record.Line),
-    column: Math.max(0, Number(record.Column) || 0),
+    column: positiveInteger(numeric(record.Column)) ? Number(record.Column) : 0,
   }
 }
 
@@ -59,34 +73,62 @@ export interface SyncOptions {
   executable: string
   cwd: string
   directory?: string
+  signal?: AbortSignal
+}
+
+async function executablePath(executable: string) {
+  const windows = process.platform === 'win32'
+  const name = windows && !extname(executable) ? `${executable}.exe` : executable
+  // Resolve against absolute PATH entries before changing to the project cwd.
+  const candidates = isAbsolute(name)
+    ? [name]
+    : basename(name) === name && name
+      ? (process.env.PATH ?? '')
+          .split(delimiter)
+          .filter(isAbsolute)
+          .map((dir) => join(dir, name))
+      : []
+  for (const path of candidates) {
+    if (windows && extname(path).toLowerCase() !== '.exe') continue
+    try {
+      await access(path, constants.X_OK)
+      if ((await stat(path)).isFile()) return path
+    } catch {
+      // Keep searching PATH.
+    }
+  }
+  throw new Error('SyncTeX was not found. Install a TeX distribution or set marginPdf.synctexPath.')
 }
 
 async function run(options: SyncOptions, args: string[]) {
+  const release = await commands.acquire(options.signal)
   try {
+    const path = await executablePath(options.executable)
+    options.signal?.throwIfAborted()
     const { stdout } = await execute(
-      options.executable,
+      path,
       [...args, ...(options.directory ? ['-d', options.directory] : [])],
       {
         cwd: options.cwd,
         timeout: 10_000,
+        killSignal: 'SIGKILL',
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true,
+        signal: options.signal,
         // The CLI otherwise executes these environment-provided commands implicitly.
         env: { ...process.env, SYNCTEX_EDITOR: '', SYNCTEX_VIEWER: '' },
       },
-    )
-    return stdout
-  } catch (reason) {
-    const error = reason as NodeJS.ErrnoException & { killed?: boolean }
-    if (error.code === 'ENOENT')
+    ).catch((reason: NodeJS.ErrnoException & { killed?: boolean }) => {
+      options.signal?.throwIfAborted()
       throw new Error(
-        'SyncTeX was not found. Install a TeX distribution or set marginPdf.synctexPath.',
+        reason.killed
+          ? 'SyncTeX timed out. Try again after the build finishes.'
+          : 'SyncTeX could not read the mapping. Rebuild with -synctex=1 and check marginPdf.synctexDirectory.',
       )
-    throw new Error(
-      error.killed
-        ? 'SyncTeX timed out. Try again after the build finishes.'
-        : 'SyncTeX could not read the mapping. Rebuild with -synctex=1 and check marginPdf.synctexDirectory.',
-    )
+    })
+    return stdout
+  } finally {
+    release()
   }
 }
 

@@ -6,10 +6,10 @@ Page, zoom, sidebar, search and document actions share one toolbar without a doc
 
 ## Install
 
-From the repository root, run `npm ci` and `npm run dist:vscode`. In VS Code, run **Extensions: Install from VSIX…** and select `dist/margin-pdf-reader-0.4.1.vsix`. Alternatively:
+From the repository root, run `npm ci` and `npm run dist:vscode`. In VS Code, run **Extensions: Install from VSIX…** and select `dist/margin-pdf-reader-0.5.0.vsix`. Alternatively:
 
 ```sh
-code --install-extension dist/margin-pdf-reader-0.4.1.vsix
+code --install-extension dist/margin-pdf-reader-0.5.0.vsix
 ```
 
 The extension works offline on local desktop VS Code 1.145 or newer. Remote SSH, containers, and browser VS Code are not supported yet. No desktop installation is required.
@@ -58,12 +58,12 @@ These shortcuts select Margin instead of LaTeX Workshop's viewer for those key c
 
 | Setting                       | Default   | Purpose                                                                              |
 | ----------------------------- | --------- | ------------------------------------------------------------------------------------ |
-| `marginPdf.synctexPath`       | `synctex` | Local SyncTeX executable, with no command-line arguments.                            |
+| `marginPdf.synctexPath`       | `synctex` | Absolute path to a local executable or its name on PATH.                             |
 | `marginPdf.synctexDirectory`  | empty     | Optional directory containing SyncTeX data, absolute or relative to the source root. |
 | `marginPdf.showInPdfGutter`   | `true`    | Offer Show in PDF in the lightbulb menu beside the LaTeX line number.                |
 | `marginPdf.showInPdfCodeLens` | `false`   | Add a clickable row above the current LaTeX source line; requires `editor.codeLens`. |
 
-PDF reading works without SyncTeX. Missing mapping data reports a message without closing the PDF. SyncTeX execution requires a trusted workspace.
+PDF reading works without SyncTeX. SyncTeX runs in a trusted local workspace. Reverse navigation opens source files within the associated project. PDFs outside the workspace need a source association for reverse navigation. Missing mapping data leaves the PDF open.
 
 The compact reader follows VS Code's theme. Desktop-only printing/fullscreen controls are omitted. To use the compact layout outside VS Code, launch `margin-pdf --compact paper.pdf`; use **View → Compact layout** or **More reader actions → Use full layout** to switch back. The launch override does not overwrite saved desktop layout preferences.
 

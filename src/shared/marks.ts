@@ -16,6 +16,7 @@ export const MAX_MARK_RECTS = 400
 export const MAX_MARK_PAGES = 20
 export const MAX_MARK_QUOTE = 1000
 export const MAX_MARK_NOTE = 8000
+export const MAX_MARKS_PER_DOCUMENT = 1000
 export const isMarkKey = (value: unknown): value is string =>
   typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 export const isMarkId = (value: unknown): value is string =>
@@ -58,4 +59,16 @@ export function isPdfMark(input: unknown): input is PdfMark {
     )
   })
   return valid && (rectCount > 0 || (pages.length === 1 && Boolean(note.trim())))
+}
+
+export function cleanPdfMark({ id, pages, quote, note }: PdfMark): PdfMark {
+  return {
+    id,
+    pages: pages.map(({ page, rects }) => ({
+      page,
+      rects: rects.map(([left, bottom, right, top]) => [left, bottom, right, top]),
+    })),
+    quote,
+    note,
+  }
 }
