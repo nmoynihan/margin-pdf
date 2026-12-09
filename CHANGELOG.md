@@ -7,6 +7,7 @@
 - Chrome clears reading history across tabs consistently and revokes optional site access when PDF tab titles are turned off.
 - VS Code confines SyncTeX source navigation to the associated project and reads PDF geometry in a sandboxed worker.
 - Release CI checks build dependencies for high and critical advisories and verifies the platform and version of release artifacts by filename.
+- The Debian installer declares the ALSA, GBM and udev libraries required by the desktop runtime.
 
 ## 0.4.1 — 2026-12-09
 
