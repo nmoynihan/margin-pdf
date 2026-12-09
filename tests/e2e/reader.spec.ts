@@ -1253,12 +1253,12 @@ test('informative UI text meets AA contrast in both themes and interactive state
     })
   for (const theme of ['light', 'dark']) {
     await page.getByRole('combobox', { name: 'Colour theme' }).selectOption(theme)
-    await page.waitForTimeout(200) // Allow foreground colour transitions to finish.
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
     const outline = page.locator('.outline-entry').first()
     for (const state of ['normal', 'hover', 'focus']) {
       if (state === 'hover') await outline.hover()
       if (state === 'focus') await outline.focus()
-      expect(await contrastFailures(), `${theme} ${state}`).toEqual([])
+      await expect.poll(contrastFailures, { message: `${theme} ${state}` }).toEqual([])
     }
     await page.keyboard.press('Escape')
     await (await internalLink(page.locator('.reader-pane').first(), 5)).focus()
