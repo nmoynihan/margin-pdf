@@ -4,7 +4,6 @@ import { DocumentTab, newTabSnapshot } from '../../../src/renderer/src/component
 import { ErrorBoundary } from '../../../src/renderer/src/components/ErrorBoundary'
 import { Brand } from '../../../src/renderer/src/components/Controls'
 import { configureReaderHost } from '../../../src/renderer/src/host'
-import { zoomShortcut } from '../../../src/shared/shortcuts'
 import type { AppCommand, DocumentDescriptor, TabSnapshot } from '../../../src/shared/types'
 import type { ReaderState } from '../../../src/shared/vscode'
 import type { SyncTarget } from '../../../src/shared/reader-host'
@@ -75,8 +74,11 @@ function Reader() {
         setFileError(message.change.error)
       }
       if (message.type === 'sync') setTarget(message.target)
+      if (message.type === 'command') handler.current(message.command)
       if (message.type === 'probe' && testMode) {
         if (message.action === 'command') handler.current(message.value as AppCommand)
+        if (message.action === 'focus')
+          document.querySelector<HTMLElement>('.active-pane .pdf-container')?.focus()
         if (message.action === 'click') {
           const {
             selector,
@@ -115,6 +117,13 @@ function Reader() {
           }
         }
         const canvas = [...document.querySelectorAll<HTMLCanvasElement>('.reader-pane canvas')]
+        const swatch = document.createElement('canvas').getContext('2d')!
+        const rgba = (color: string) => {
+          swatch.clearRect(0, 0, 1, 1)
+          swatch.fillStyle = color
+          swatch.fillRect(0, 0, 1, 1)
+          return Array.from(swatch.getImageData(0, 0, 1, 1).data)
+        }
         post({
           type: 'probe-result',
           id: message.id,
@@ -135,6 +144,34 @@ function Reader() {
                 )
               : [],
             state: state.current,
+            scrollbars: [...document.querySelectorAll('.pdf-container')].map((container) => {
+              const thumb = getComputedStyle(container, '::-webkit-scrollbar-thumb')
+              return {
+                color: getComputedStyle(container).scrollbarColor,
+                width: getComputedStyle(container, '::-webkit-scrollbar').width,
+                border: thumb.borderTopWidth,
+                outline: thumb.boxShadow,
+                thumb: rgba(thumb.backgroundColor),
+                track: rgba(
+                  getComputedStyle(container, '::-webkit-scrollbar-track').backgroundColor,
+                ),
+              }
+            }),
+            paneViews: [...document.querySelectorAll<HTMLElement>('.reader-pane')].map((pane) => {
+              const container = pane.querySelector<HTMLElement>('.pdf-container')!
+              const rect = container.getBoundingClientRect()
+              return {
+                id: pane.dataset.paneId,
+                x: rect.left + rect.width / 2,
+                y: rect.top + rect.height / 2,
+                scrollTop: container.scrollTop,
+                scale: parseFloat(
+                  getComputedStyle(container.querySelector('.pdfViewer')!).getPropertyValue(
+                    '--scale-factor',
+                  ),
+                ),
+              }
+            }),
             error: document.querySelector('[role="alert"]')?.textContent ?? error,
             fileStatus: document.querySelector('.file-update-banner')?.textContent,
             indicators: document.querySelectorAll('.synctex-indicator').length,
@@ -173,8 +210,7 @@ function Reader() {
       if ((event.target as HTMLElement).closest('input,select,textarea')) return
       const modifier = event.ctrlKey || event.metaKey
       const command =
-        zoomShortcut(event, navigator.platform.includes('Mac') ? 'darwin' : 'linux') ??
-        (modifier && event.key.toLowerCase() === 'f'
+        modifier && event.key.toLowerCase() === 'f'
           ? 'find'
           : modifier && event.code === 'Backslash'
             ? 'split'
@@ -182,7 +218,7 @@ function Reader() {
               ? 'back'
               : event.altKey && event.key === 'ArrowRight'
                 ? 'forward'
-                : undefined)
+                : undefined
       if (command) {
         event.preventDefault()
         handler.current(command)

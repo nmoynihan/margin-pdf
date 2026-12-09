@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { createWriteStream } from 'node:fs'
 import { existsSync } from 'node:fs'
+import { createServer } from 'node:net'
 import {
   PDFDocument,
   pushGraphicsState,
@@ -29,6 +30,12 @@ if (process.platform === 'linux' && !process.env.MARGIN_VSCODE_XVFB) {
 } else {
   const scratch = await mkdtemp(join(tmpdir(), 'margin vscode '))
   try {
+    const server = createServer()
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const debugPort = process.env.MARGIN_VSCODE_DEBUG_PORT ?? String(server.address().port)
+    await new Promise((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    )
     const project = join(scratch, 'latex project')
     await cp('tests/fixtures/latex', project, { recursive: true })
     await mkdir(join(project, 'build output'))
@@ -38,6 +45,7 @@ if (process.platform === 'linux' && !process.env.MARGIN_VSCODE_XVFB) {
       JSON.stringify({
         'latex-workshop.latex.outDir': '%DIR%/build output',
         'workbench.startupEditor': 'none',
+        'workbench.secondarySideBar.defaultVisibility': 'hidden',
         'security.workspace.trust.enabled': false,
       }),
     )
@@ -103,17 +111,16 @@ if (process.platform === 'linux' && !process.env.MARGIN_VSCODE_XVFB) {
       vscodeExecutablePath: executable,
       extensionDevelopmentPath: resolve('extensions/vscode'),
       extensionTestsPath: resolve('.vscode-test/results/suite.cjs'),
-      extensionTestsEnv: { MARGIN_TEST_PROJECT: project },
+      extensionTestsEnv: { MARGIN_TEST_PROJECT: project, MARGIN_VSCODE_DEBUG_PORT: debugPort },
       stdout: log,
       stderr: log,
       launchArgs: [
         project,
         '--no-sandbox',
         '--disable-gpu',
+        '--window-size=1600,1200',
         ...(process.platform === 'linux' ? ['--ozone-platform=x11'] : []),
-        ...(process.env.MARGIN_VSCODE_DEBUG_PORT
-          ? [`--remote-debugging-port=${process.env.MARGIN_VSCODE_DEBUG_PORT}`]
-          : []),
+        `--remote-debugging-port=${debugPort}`,
         '--disable-extensions',
         '--disable-workspace-trust',
         '--skip-welcome',

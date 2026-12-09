@@ -1,7 +1,28 @@
+import type { PdfMark } from './marks'
+
 export type Theme = 'system' | 'light' | 'dark'
 export const skinIds = ['classic', 'folio', 'studio', 'terminal', 'focus'] as const
 export type Skin = (typeof skinIds)[number]
 export type Orientation = 'horizontal' | 'vertical'
+
+export const zoomPresets = [
+  ['page-width', 'Fit width'],
+  ['page-fit', 'Fit page'],
+  ['auto', 'Automatic'],
+  ['0.5', '50%'],
+  ['0.75', '75%'],
+  ['1', '100%'],
+  ['1.25', '125%'],
+  ['1.5', '150%'],
+  ['2', '200%'],
+  ['3', '300%'],
+] as const
+export type ZoomPreset = (typeof zoomPresets)[number][0]
+export const defaultZoomPreset: ZoomPreset = 'page-width'
+
+export function zoomPreset(value: unknown): ZoomPreset {
+  return zoomPresets.find(([preset]) => preset === value)?.[0] ?? defaultZoomPreset
+}
 
 export interface WorkspaceLayout {
   controls: 'top' | 'left' | 'bottom'
@@ -26,6 +47,11 @@ export interface DocumentDescriptor {
   size: number
   modified: number
   revision?: string
+}
+
+export interface DocumentPayload {
+  bytes: Uint8Array
+  markKey?: string
 }
 
 export interface DocumentChange {
@@ -64,6 +90,7 @@ export interface SessionSnapshot {
   theme: Theme
   skin: Skin
   layout: WorkspaceLayout
+  defaultZoom: ZoomPreset
   sidebar: 'outline' | 'thumbnails' | null
   rememberedTabs: TabSnapshot[]
 }
@@ -85,7 +112,10 @@ export interface IpcRequests {
   'open-sample': { args: []; result: DocumentDescriptor[] }
   'open-dropped': { args: [paths: string[]]; result: DocumentDescriptor[] }
   reopen: { args: [id: string]; result: DocumentDescriptor }
-  'read-document': { args: [id: string]; result: Uint8Array }
+  'read-document': { args: [id: string]; result: DocumentPayload }
+  'list-marks': { args: [key: string]; result: PdfMark[] }
+  'save-mark': { args: [key: string, mark: PdfMark]; result: void }
+  'delete-mark': { args: [key: string, id: string]; result: void }
   'watch-documents': { args: [documents: WatchedDocument[]]; result: void }
   'save-session': { args: [snapshot: SessionSnapshot]; result: void }
   'ready-to-close': { args: [snapshot: SessionSnapshot]; result: void }
@@ -112,10 +142,17 @@ export type AppCommand =
   | 'options'
   | 'close-tab'
   | 'find'
+  | 'find-next'
+  | 'find-previous'
+  | 'go-to-page'
+  | 'next-page'
+  | 'previous-page'
   | 'print'
   | 'zoom-in'
   | 'zoom-out'
   | 'fit-width'
+  | 'fit-page'
+  | 'actual-size'
   | 'rotate'
   | 'split'
   | 'next-tab'
@@ -133,7 +170,10 @@ export interface DesktopAPI {
   openSample(): Promise<DocumentDescriptor[]>
   openDropped(files: File[]): Promise<DocumentDescriptor[]>
   reopen(id: string): Promise<DocumentDescriptor>
-  readDocument(id: string): Promise<Uint8Array>
+  readDocument(id: string): Promise<DocumentPayload>
+  listMarks(key: string): Promise<PdfMark[]>
+  saveMark(key: string, mark: PdfMark): Promise<void>
+  deleteMark(key: string, id: string): Promise<void>
   watchDocuments(documents: WatchedDocument[]): Promise<void>
   onDocumentChanged(callback: (change: DocumentChange) => void): () => void
   saveSession(session: SessionSnapshot): Promise<void>
@@ -148,11 +188,11 @@ export interface DesktopAPI {
   onBeforeClose(callback: () => SessionSnapshot): () => void
 }
 
-export const initialPosition = (): ReadingPosition => ({
+export const initialPosition = (zoom: ZoomPreset = defaultZoomPreset): ReadingPosition => ({
   page: 1,
   left: 0,
   top: 0,
-  zoom: 'page-width',
+  zoom,
   rotation: 0,
 })
 export const emptySession = (): SessionSnapshot => ({
@@ -162,6 +202,7 @@ export const emptySession = (): SessionSnapshot => ({
   theme: 'system',
   skin: 'classic',
   layout: defaultLayout(),
+  defaultZoom: defaultZoomPreset,
   sidebar: 'outline',
   rememberedTabs: [],
 })

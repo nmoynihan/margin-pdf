@@ -24,6 +24,20 @@ body.vscode-light,
 body.vscode-high-contrast-light {
   color-scheme: light;
 }
+.pdf-container {
+  /* The host's inherited scrollbar-color otherwise bypasses ::-webkit-scrollbar styling. */
+  scrollbar-color: auto;
+  scrollbar-width: auto;
+}
+.pdf-container::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--ink) 70%, var(--surface));
+  border: 2px solid var(--surface-alt);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.pdf-container::-webkit-scrollbar-thumb:hover,
+.pdf-container::-webkit-scrollbar-thumb:active {
+  background-color: var(--ink);
+}
 .vscode-reader {
   height: 100%;
   display: flex;

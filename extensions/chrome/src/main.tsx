@@ -9,7 +9,7 @@ import { preparePrint } from '../../../src/renderer/src/pdf/printing'
 import type { LoadedDocument } from '../../../src/renderer/src/pdf/engine'
 import type { AppCommand, TabSnapshot } from '../../../src/shared/types'
 import { MAX_DOCUMENT_BYTES } from '../../../src/shared/limits'
-import { zoomShortcut } from '../../../src/shared/shortcuts'
+import { readingShortcut, zoomShortcut } from '../../../src/shared/shortcuts'
 import { chromeAPI } from './chrome'
 import {
   describeBytes,
@@ -55,10 +55,8 @@ function openNative(): Promise<BrowserDocument> {
       pdfName(url.href),
       url.protocol === 'file:' ? 'Local PDF' : url.hostname || 'PDF document',
     )
-    const initial = newTabSnapshot(descriptor.id)
-    const page = pageFromHash(url.hash) ?? pageFromHash(location.hash)
-    if (page) initial.panes[0].position.page = page
-    return { bytes, descriptor, native: true, initial: page ? initial : undefined }
+    const initialPage = pageFromHash(url.hash) ?? pageFromHash(location.hash)
+    return { bytes, descriptor, native: true, initialPage }
   })())
 }
 
@@ -109,8 +107,10 @@ function Reader() {
   }, [printing])
 
   const adopt = useCallback(async (value: BrowserDocument, prefs: Preferences) => {
-    const saved = prefs.remember ? await readPosition(value.descriptor.id) : undefined
-    value.initial ??= saved ?? newTabSnapshot(value.descriptor.id)
+    const saved =
+      prefs.remember && !value.initialPage ? await readPosition(value.descriptor.id) : undefined
+    value.initial = saved ?? newTabSnapshot(value.descriptor.id, prefs.defaultZoom)
+    if (value.initialPage) value.initial.panes[0].position.page = value.initialPage
     clearTimeout(saveTimer.current)
     currentSnapshot.current = value.initial
     setCurrentDocument(value)
@@ -232,12 +232,20 @@ function Reader() {
     const key = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
       const modifier = event.ctrlKey || event.metaKey
-      const zoom = zoomShortcut(event, navigator.platform.includes('Mac') ? 'darwin' : 'linux')
+      const platform = navigator.platform.includes('Mac') ? 'darwin' : 'linux'
+      const zoom = zoomShortcut(event, platform)
       // Zoom belongs to the PDF even while a page number or search field has focus.
       if (zoom && zoomHandler.current) {
         event.preventDefault()
         event.stopPropagation()
         zoomHandler.current(zoom === 'zoom-in' ? 1.2 : 1 / 1.2)
+        return
+      }
+      const reading = readingShortcut(event, platform)
+      if (reading && zoomHandler.current) {
+        event.preventDefault()
+        event.stopPropagation()
+        handler.current(reading)
         return
       }
       if (

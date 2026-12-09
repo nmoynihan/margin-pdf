@@ -4,6 +4,7 @@ import {
   PDFViewer,
   PDFLinkService,
   PDFFindController,
+  type PDFPageView,
 } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import { MAX_CANVAS_DIMENSION } from '../../../shared/limits'
 import type { ReadingPosition } from '../../../shared/types'
@@ -13,6 +14,8 @@ import type { LoadedDocument } from './engine'
 import { readerHost } from '../host'
 import type { SyncTarget } from '../../../shared/reader-host'
 import { pagePointFromClient, pdfPointFromTopLeft, viewportRectFromTarget } from './synctex'
+import { captureMarkedText, drawPageMarks, toPageRect } from './marks'
+import type { MarkRect, PdfMark } from '../../../shared/marks'
 
 export interface PaneStatus {
   page: number
@@ -50,6 +53,8 @@ export class PaneController {
   private position: ReadingPosition
   private matches = { current: 0, total: 0 }
   private finding = false
+  private searchQuery = { text: '', caseSensitive: false }
+  private marksByPage = new Map<number, { rects: MarkRect[]; hasNote: boolean }>()
   private resizing = false
   private pagesInitialized = false
   private initialized = false
@@ -141,6 +146,15 @@ export class PaneController {
       },
       { signal: this.abort.signal },
     )
+    if (loaded.markKey) {
+      this.eventBus.on(
+        'pagerendered',
+        ({ pageNumber }: { pageNumber: number }) => {
+          if (this.marksByPage.has(pageNumber)) this.renderMarks(pageNumber)
+        },
+        { signal: this.abort.signal },
+      )
+    }
     this.viewer.setDocument(loaded.pdf)
     this.observer = new ResizeObserver(() => {
       if (this.resizing || this.disposed || !container.clientWidth || !container.clientHeight)
@@ -324,6 +338,7 @@ export class PaneController {
   async syncTo(target: SyncTarget) {
     const request = ++this.syncRequest
     await this.ready
+    await this.viewer.onePageRendered
     if (this.disposed || request !== this.syncRequest || target.page > this.loaded.pdf.numPages)
       return
     const page = await this.loaded.pdf.getPage(target.page)
@@ -377,6 +392,38 @@ export class PaneController {
     if (Number.isInteger(page) && page >= 1 && page <= this.loaded.pdf.numPages)
       void this.navigate([page - 1, { name: 'Fit' }])
   }
+  markedSelection() {
+    return captureMarkedText(this.container, (page) => this.pageView(page))
+  }
+  setMarks(marks: PdfMark[]) {
+    const previous = this.marksByPage
+    this.marksByPage = new Map()
+    for (const mark of marks) {
+      for (const { page, rects } of mark.pages) {
+        const group = this.marksByPage.get(page) ?? { rects: [], hasNote: false }
+        group.rects.push(...rects)
+        group.hasNote ||= Boolean(mark.note.trim())
+        this.marksByPage.set(page, group)
+      }
+    }
+    for (const page of new Set([...previous.keys(), ...this.marksByPage.keys()]))
+      this.renderMarks(page)
+  }
+  private pageView(page: number): PDFPageView | undefined {
+    return this.viewer.getPageView(page - 1)
+  }
+  private renderMarks(page: number) {
+    const view = this.pageView(page)
+    const marks = this.marksByPage.get(page)
+    if (view) drawPageMarks(view, marks?.rects ?? [], marks?.hasNote ?? false)
+  }
+  async goToMark(mark: PdfMark) {
+    const { page, rects } = mark.pages[0]
+    if (!rects.length) return this.goToPage(page)
+    const pdfPage = await this.loaded.pdf.getPage(page)
+    const [left, , , top] = toPageRect(pdfPage.view, rects[0])
+    await this.navigate([page - 1, { name: 'XYZ' }, left, top, null])
+  }
   zoom(value: string) {
     this.viewer.currentScaleValue = value
     this.viewer.update()
@@ -391,6 +438,7 @@ export class PaneController {
     this.emit()
   }
   find(query: string, again = false, previous = false, caseSensitive = false) {
+    this.searchQuery = { text: query, caseSensitive }
     this.eventBus.dispatch('find', {
       source: this,
       type: again ? 'again' : '',
@@ -401,6 +449,10 @@ export class PaneController {
       findPrevious: previous,
       matchDiacritics: false,
     })
+  }
+  repeatFind(previous: boolean) {
+    const { text, caseSensitive } = this.searchQuery
+    if (text) this.find(text, true, previous, caseSensitive)
   }
   closeFind() {
     this.eventBus.dispatch('findbarclose', { source: this })

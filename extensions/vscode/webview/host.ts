@@ -63,7 +63,7 @@ export const webviewHost: ReaderHost = {
     const decoded = atob(encoded)
     const bytes = new Uint8Array(decoded.length)
     for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
-    return bytes
+    return { bytes }
   },
   assetUrl: (path) => `${assets}${path}`,
   createWorker: async () => {

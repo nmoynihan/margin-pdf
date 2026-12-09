@@ -12,5 +12,10 @@ export function createDesktopHost(): ReaderHost {
     openExternal: (url) => window.desktop.openExternal(url),
     toggleFullscreen: () => window.desktop.toggleFullscreen(),
     restart: () => window.desktop.restart(true),
+    marks: {
+      list: (key) => window.desktop.listMarks(key),
+      put: (key, mark) => window.desktop.saveMark(key, mark),
+      remove: (key, id) => window.desktop.deleteMark(key, id),
+    },
   }
 }

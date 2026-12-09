@@ -669,6 +669,99 @@ button svg {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
 }
+.pdf-marks {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.46;
+}
+.pdf-mark-highlight,
+.pdf-mark-note {
+  position: absolute;
+  background: #ffc928;
+}
+.pdf-mark-note {
+  top: 12px;
+  right: 12px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #884b00;
+  border-radius: 3px;
+}
+.marks-dialog {
+  width: min(520px, calc(100vw - 24px));
+  max-height: min(670px, calc(100dvh - 24px));
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 16px;
+}
+.marks-dialog::backdrop {
+  background: #0006;
+}
+.marks-dialog header,
+.marks-dialog .mark-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.marks-dialog header {
+  justify-content: space-between;
+}
+.marks-dialog h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.marks-dialog form,
+.marks-dialog form label {
+  display: grid;
+  gap: 8px;
+}
+.marks-dialog form {
+  margin-top: 12px;
+}
+.marks-dialog textarea {
+  min-width: 0;
+  width: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  resize: vertical;
+  padding: 8px;
+  font: inherit;
+}
+.marks-dialog form .mark-actions {
+  justify-content: flex-end;
+}
+.saved-marks {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.saved-marks li {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.marks-dialog .mark-page {
+  color: var(--accent);
+  margin-right: auto;
+}
+.marks-dialog blockquote {
+  margin: 0;
+  padding: 4px 8px;
+  border-left: 3px solid #d39500;
+  overflow-wrap: anywhere;
+}
+.saved-marks p {
+  margin: 5px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .find-bar {
   flex-shrink: 0;
   align-self: flex-end;

@@ -5,6 +5,7 @@ export interface BrowserDocument {
   descriptor: DocumentDescriptor
   bytes: Uint8Array<ArrayBuffer>
   initial?: TabSnapshot
+  initialPage?: number
   native: boolean
 }
 

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Margin PDF",
-  "version": "0.2.0",
+  "version": "0.4.1",
   "description": "Margin PDF: A reader built for papers.",
   "minimum_chrome_version": "151",
   "permissions": ["storage", "scripting"],

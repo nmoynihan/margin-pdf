@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { skins } from '../../../src/renderer/src/skins'
+import { zoomPreset, zoomPresets } from '../../../src/shared/types'
 import { chromeAPI } from './chrome'
 import { forgetPositions, type Preferences } from './storage'
 import { normalizeTitleDomains, titlePermissions, type TitleMode } from './title-rules'
@@ -77,6 +78,21 @@ export function Settings({
           {skins.map((skin) => (
             <option key={skin.id} value={skin.id}>
               {skin.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Default zoom
+        <select
+          value={preferences.defaultZoom}
+          onChange={(event) =>
+            onChange({ ...preferences, defaultZoom: zoomPreset(event.target.value) })
+          }
+        >
+          {zoomPresets.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </select>

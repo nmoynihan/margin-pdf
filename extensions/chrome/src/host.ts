@@ -2,6 +2,7 @@ import workerURL from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { ReaderHost } from '../../../src/shared/reader-host'
 import { chromeAPI } from './chrome'
 import type { BrowserDocument } from './documents'
+import { browserMarks } from './storage'
 
 let current: BrowserDocument | undefined
 export function setCurrentDocument(value: BrowserDocument | undefined) {
@@ -9,10 +10,11 @@ export function setCurrentDocument(value: BrowserDocument | undefined) {
 }
 
 export const browserHost: ReaderHost = {
+  marks: browserMarks,
   readDocument: async (id) => {
     if (!current || current.descriptor.id !== id) throw new Error('Please reopen this PDF.')
     // PDF.js transfers this copy to its worker. Retain the source for retry and download.
-    return current.bytes.slice()
+    return { bytes: current.bytes.slice(), markKey: id }
   },
   assetUrl: (path) => chromeAPI.runtime.getURL(`pdfjs/${path}`),
   createWorker: async () => {

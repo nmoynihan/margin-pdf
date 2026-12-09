@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Check,
   Ellipsis,
+  Highlighter,
   X,
 } from 'lucide-react'
 import { readerHost } from '../host'
@@ -26,6 +27,7 @@ import type {
   DocumentDescriptor,
   ReadingPosition,
   TabSnapshot,
+  ZoomPreset,
 } from '../../../shared/types'
 import { initialPosition } from '../../../shared/types'
 import { startDocument, type LoadedDocument } from '../pdf/engine'
@@ -36,11 +38,13 @@ import { ReaderPane } from './ReaderPane'
 import { Preview, type PreviewRequest } from './Preview'
 import { Sidebar } from './Sidebar'
 import { IconButton } from './Controls'
+import { MarksDialog, useDocumentMarks } from './Marks'
+import type { MarkSelection } from '../pdf/marks'
 
-export function newTabSnapshot(documentId: string): TabSnapshot {
+export function newTabSnapshot(documentId: string, zoom?: ZoomPreset): TabSnapshot {
   return {
     documentId,
-    panes: [{ id: 'main', position: initialPosition() }],
+    panes: [{ id: 'main', position: initialPosition(zoom) }],
     activePaneId: 'main',
     orientation: 'horizontal',
     ratio: 0.5,
@@ -106,6 +110,14 @@ export function DocumentTab({
     navigation?.querySelector<HTMLButtonElement>(sidebar ? '.is-active' : 'button')?.focus()
   }, [sidebar, descriptor.id])
   const [loaded, setLoaded] = useState<LoadedDocument | null>(null)
+  const marksHost = readerHost().marks
+  const documentMarks = useDocumentMarks(loaded?.markKey)
+  const [markDialog, setMarkDialog] = useState<{
+    key: string
+    page: number
+    selection?: MarkSelection
+  }>()
+  const markSelection = useRef<{ key: string; selection: MarkSelection } | undefined>(undefined)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [reloading, setReloading] = useState(false)
@@ -433,12 +445,57 @@ export function DocumentTab({
     onPrint(loaded)
   }
 
+  const captureMark = (keepPrevious = false) => {
+    try {
+      const selection = controllers.current.get(current.current.activePaneId)?.markedSelection()
+      if (selection && loaded?.markKey) markSelection.current = { key: loaded.markKey, selection }
+      else if (!keepPrevious) markSelection.current = undefined
+      return true
+    } catch (reason) {
+      markSelection.current = undefined
+      callbacks.current.onError((reason as Error).message)
+      return false
+    }
+  }
+  const showMarks = () => {
+    const controller = controllers.current.get(current.current.activePaneId)
+    if (!loaded?.markKey || !controller) return
+    if (!captureMark(true)) return
+    const captured = markSelection.current
+    setMarkDialog({
+      key: loaded.markKey,
+      page: controller.status().page,
+      selection: captured?.key === loaded.markKey ? captured.selection : undefined,
+    })
+    markSelection.current = undefined
+    dismissPreview()
+  }
+
   useEffect(() => {
     const handler = (command: AppCommand) => {
       const controller = controllers.current.get(current.current.activePaneId)
       switch (command) {
         case 'find':
           setFindOpen((value) => !value)
+          break
+        case 'find-next':
+        case 'find-previous':
+          dismissPreview()
+          controller?.repeatFind(command === 'find-previous')
+          break
+        case 'go-to-page': {
+          dismissPreview()
+          const toolbar = paneToolbarTarget ?? controller?.container.closest('.reader-pane')
+          const input = toolbar?.querySelector<HTMLInputElement>('.page-control input')
+          input?.focus()
+          input?.select()
+          break
+        }
+        case 'next-page':
+        case 'previous-page':
+          dismissPreview()
+          if (controller)
+            controller.goToPage(controller.status().page + (command === 'next-page' ? 1 : -1))
           break
         case 'print':
           void print()
@@ -452,8 +509,12 @@ export function DocumentTab({
           controller?.zoomBy(1 / 1.2)
           break
         case 'fit-width':
+        case 'fit-page':
+        case 'actual-size':
           dismissPreview()
-          controller?.zoom('page-width')
+          controller?.zoom(
+            command === 'fit-width' ? 'page-width' : command === 'fit-page' ? 'page-fit' : '1',
+          )
           break
         case 'rotate':
           dismissPreview()
@@ -593,11 +654,29 @@ export function DocumentTab({
               }
             }}
           >
-            <summary aria-label="More reader actions" title="More reader actions">
+            <summary
+              aria-label="More reader actions"
+              title="More reader actions"
+              onPointerDown={() => {
+                if (marksHost) captureMark()
+              }}
+              onKeyDown={(event) => {
+                if (marksHost && (event.key === 'Enter' || event.key === ' ')) captureMark()
+              }}
+            >
               <Ellipsis size={18} />
             </summary>
             <div className="reader-overflow-content">
               {secondaryActions}
+              {marksHost && (
+                <button
+                  disabled={!loaded || printing}
+                  onPointerDown={() => captureMark(true)}
+                  onClick={showMarks}
+                >
+                  Highlights and notes
+                </button>
+              )}
               {showReload && (
                 <button
                   className="overflow-reload"
@@ -621,6 +700,15 @@ export function DocumentTab({
           </details>
         ) : (
           <>
+            {marksHost && (
+              <IconButton
+                icon={Highlighter}
+                label="Highlights and notes"
+                disabled={!loaded || printing}
+                onPointerDown={() => captureMark()}
+                onClick={showMarks}
+              />
+            )}
             {readerHost().toggleFullscreen && (
               <IconButton
                 icon={Maximize2}
@@ -825,6 +913,7 @@ export function DocumentTab({
                   <ReaderPane
                     pane={pane}
                     loaded={loaded}
+                    marks={documentMarks.marks}
                     active={pane.id === snapshot.activePaneId}
                     split={snapshot.panes.length === 2}
                     toolbarTarget={paneToolbarTarget}
@@ -888,6 +977,32 @@ export function DocumentTab({
           onLeave={leave}
           onClose={dismissPreview}
           onNavigate={(destination, split) => navigate(preview.sourceId, destination, split)}
+        />
+      )}
+      {active && marksHost && markDialog && loaded?.markKey === markDialog.key && (
+        <MarksDialog
+          marks={documentMarks.marks}
+          initialSelection={markDialog.selection}
+          page={markDialog.page}
+          loadError={documentMarks.error}
+          loading={documentMarks.loading}
+          onClose={() => setMarkDialog(undefined)}
+          onSave={async (mark) => {
+            await marksHost.put(markDialog.key, mark)
+            await documentMarks.refresh.current()
+          }}
+          onDelete={async (id) => {
+            await marksHost.remove(markDialog.key, id)
+            await documentMarks.refresh.current()
+          }}
+          onNavigate={(mark) => {
+            setMarkDialog(undefined)
+            const controller = controllers.current.get(current.current.activePaneId)
+            void controller
+              ?.goToMark(mark)
+              .then(() => controller.container.focus({ preventScroll: true }))
+              .catch((reason) => onError(reason.message))
+          }}
         />
       )}
     </div>

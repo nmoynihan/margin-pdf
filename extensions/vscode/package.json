@@ -2,7 +2,7 @@
   "name": "margin-pdf-reader",
   "displayName": "Margin PDF",
   "description": "Margin PDF: A reader built for papers.",
-  "version": "0.2.0",
+  "version": "0.4.1",
   "publisher": "margin-pdf",
   "license": "MIT",
   "engines": {
@@ -17,6 +17,7 @@
     "ui"
   ],
   "activationEvents": [
+    "onLanguage:latex",
     "onCustomEditor:marginPdf.reader"
   ],
   "capabilities": {
@@ -51,11 +52,71 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "marginPdf.showInPdf",
+        "title": "Margin PDF: Show in PDF",
+        "enablement": "resourceLangId == latex && resourceScheme == file && isWorkspaceTrusted && !remoteName"
+      },
+      {
+        "command": "marginPdf.zoomIn",
+        "title": "Margin PDF: Zoom In",
+        "enablement": "activeCustomEditorId == marginPdf.reader"
+      },
+      {
+        "command": "marginPdf.zoomOut",
+        "title": "Margin PDF: Zoom Out",
+        "enablement": "activeCustomEditorId == marginPdf.reader"
+      },
+      {
         "command": "marginPdf.selectPdf",
         "title": "Margin PDF: Associate Source with PDF"
       }
     ],
+    "keybindings": [
+      {
+        "command": "marginPdf.zoomIn",
+        "key": "ctrl+=",
+        "mac": "cmd+=",
+        "when": "activeCustomEditorId == marginPdf.reader && editorAreaFocus"
+      },
+      {
+        "command": "marginPdf.zoomIn",
+        "key": "ctrl+shift+=",
+        "mac": "cmd+shift+=",
+        "when": "activeCustomEditorId == marginPdf.reader && editorAreaFocus"
+      },
+      {
+        "command": "marginPdf.zoomIn",
+        "key": "ctrl+numpad_add",
+        "mac": "cmd+numpad_add",
+        "when": "activeCustomEditorId == marginPdf.reader && editorAreaFocus"
+      },
+      {
+        "command": "marginPdf.zoomOut",
+        "key": "ctrl+-",
+        "mac": "cmd+-",
+        "when": "activeCustomEditorId == marginPdf.reader && editorAreaFocus"
+      },
+      {
+        "command": "marginPdf.zoomOut",
+        "key": "ctrl+numpad_subtract",
+        "mac": "cmd+numpad_subtract",
+        "when": "activeCustomEditorId == marginPdf.reader && editorAreaFocus"
+      }
+    ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "marginPdf.showInPdf",
+          "when": "false"
+        }
+      ],
+      "editor/lineNumber/context": [
+        {
+          "command": "marginPdf.showInPdf",
+          "when": "resourceLangId == latex && resourceScheme == file && isWorkspaceTrusted && !remoteName",
+          "group": "navigation"
+        }
+      ],
       "editor/title": [
         {
           "command": "marginPdf.openBeside",
@@ -79,6 +140,18 @@
     "configuration": {
       "title": "Margin PDF",
       "properties": {
+        "marginPdf.showInPdfGutter": {
+          "type": "boolean",
+          "default": true,
+          "scope": "resource",
+          "description": "Offer Show in PDF in the lightbulb menu beside the current LaTeX line number. Requires editor.lightbulb.enabled to show the gutter control."
+        },
+        "marginPdf.showInPdfCodeLens": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Show a clickable Show in PDF row above the current LaTeX source line. This adds vertical space and follows the cursor. Requires editor.codeLens. The lightbulb and line-number context menu are controlled separately."
+        },
         "marginPdf.synctexPath": {
           "type": "string",
           "default": "synctex",

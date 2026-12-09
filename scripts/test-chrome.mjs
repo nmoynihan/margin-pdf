@@ -134,6 +134,21 @@ try {
     await expect(reader.locator('.reader-pane canvas').first()).toBeVisible({ timeout: 20_000 })
     await expect(reader.locator('.document-title')).toContainText('Sample paper on PDF navigation')
   }
+  const pdfScale = (pane) =>
+    pane
+      .locator('.pdfViewer')
+      .evaluate((element) =>
+        parseFloat(getComputedStyle(element).getPropertyValue('--scale-factor')),
+      )
+  const ctrlWheel = async (page, pane, deltaY) => {
+    await pane.locator('.pdf-container').hover({ position: { x: 60, y: 40 } })
+    await page.keyboard.down('Control')
+    try {
+      await page.mouse.wheel(0, deltaY)
+    } finally {
+      await page.keyboard.up('Control')
+    }
+  }
   const action = async (reader, name) => {
     const button = reader.getByRole('button', { name, exact: true })
     if (!(await button.isVisible()))
@@ -201,13 +216,7 @@ try {
     .poll(() => worker.evaluate((id) => chrome.tabs.getZoomSettings(id), tabId))
     .toMatchObject({ mode: 'manual', scope: 'per-tab' })
   const panes = reader.locator('.reader-pane')
-  const scale = (index) =>
-    panes
-      .nth(index)
-      .locator('.pdfViewer')
-      .evaluate((element) =>
-        parseFloat(getComputedStyle(element).getPropertyValue('--scale-factor')),
-      )
+  const scale = (index) => pdfScale(panes.nth(index))
   const originalScales = await Promise.all([scale(0), scale(1)])
   const uiMetrics = () =>
     reader.evaluate(() => ({
@@ -252,10 +261,24 @@ try {
   await keyboardZoom(zoomSearch, 'Control+=', 1.2, 1)
   await keyboardZoom(zoomSearch, 'Control+-', 1 / 1.2, 1)
   await reader.locator('.active-pane').getByRole('button', { name: 'Close search' }).click()
-  await panes.first().locator('.pdf-container').focus()
+  await firstPane.focus()
   console.log(
     'PASS: keyboard and native Chrome zoom affect only the active PDF pane; UI stays fixed',
   )
+  const tabZoom = (id) => worker.evaluate((id) => chrome.tabs.getZoom(id), id)
+  const browserZoomBeforeWheel = await tabZoom(tabId)
+  const beforeWheel = await scale(1)
+  await ctrlWheel(pdf, panes.nth(1), -100)
+  await expect.poll(() => scale(1)).toBeCloseTo(beforeWheel * 1.2, 3)
+  await expect(panes.nth(1)).toHaveClass(/active-pane/)
+  assert.equal(await tabZoom(tabId), browserZoomBeforeWheel)
+  assert(Math.abs((await scale(0)) - originalScales[0]) < 0.001)
+  assert.deepEqual(await uiMetrics(), originalUi)
+  await ctrlWheel(pdf, panes.nth(1), 100)
+  await expect.poll(() => scale(1)).toBeCloseTo(beforeWheel, 3)
+  assert.equal(await tabZoom(tabId), browserZoomBeforeWheel)
+  await firstPane.focus()
+  console.log('PASS: Ctrl+wheel zooms the hovered PDF pane without browser zoom')
   await expect(
     reader.locator('.browser-main .document-toolbar, .browser-main .pane-toolbar'),
   ).toHaveCount(0)
@@ -509,6 +532,12 @@ try {
     'automatic',
     'Embedded PDFs must preserve browser zoom for the host page',
   )
+  const embeddedPane = embeddedReader.locator('.reader-pane').first()
+  const embeddedScale = await pdfScale(embeddedPane)
+  const hostZoom = await tabZoom(embeddedTabId)
+  await ctrlWheel(embedded, embeddedPane, -100)
+  await expect.poll(() => pdfScale(embeddedPane)).toBeCloseTo(embeddedScale * 1.2, 3)
+  assert.equal(await tabZoom(embeddedTabId), hostZoom)
   const local = await newPage()
   await local.goto(pathToFileURL(resolve('tests/fixtures/paper.pdf')).href)
   await visiblePdf(await readerFrame(local))
@@ -605,6 +634,72 @@ try {
   assert(!native.frames().some((frame) => frame.url().includes(extensionId)))
   await offSettings.getByRole('checkbox', { name: 'Open PDFs in Margin PDF' }).check()
   console.log('PASS: automatic PDF handling can be disabled and re-enabled')
+
+  const zoomSettings = await settings(upload)
+  await zoomSettings.getByRole('combobox', { name: 'Default zoom' }).selectOption('page-fit')
+  await zoomSettings.getByRole('button', { name: 'Close settings', exact: true }).click()
+  const features = await newPage()
+  await features.goto(`${origin}/reader-features#page=1`)
+  const featureReader = await readerFrame(features)
+  await visiblePdf(featureReader)
+  const featurePane = featureReader.locator('.reader-pane').first()
+  const featureViewport = featurePane.locator('.pdf-container')
+  const featureNumber = featureReader.getByRole('textbox', { name: 'Page number' })
+  await expect(featureReader.getByRole('combobox', { name: 'Zoom' })).toHaveValue('page-fit')
+  await featureViewport.focus()
+  await features.keyboard.press('Control+Alt+g')
+  await expect(featureNumber).toBeFocused()
+  await featureNumber.fill('2')
+  await featureNumber.press('Enter')
+  await expect(featureNumber).toHaveValue('2')
+  await featureViewport.focus()
+  await features.keyboard.press('j')
+  await expect(featureNumber).toHaveValue('3')
+  await features.keyboard.press('k')
+  await expect(featureNumber).toHaveValue('2')
+  await features.keyboard.press('Control+Alt+0')
+  await expect.poll(() => pdfScale(featurePane)).toBeCloseTo(4 / 3, 3)
+  await features.keyboard.press('Control+Shift+0')
+  await expect(featureReader.getByRole('combobox', { name: 'Zoom' })).toHaveValue('page-fit')
+  await featureReader.getByRole('button', { name: 'Find in paper', exact: true }).click()
+  await featureReader.getByRole('textbox', { name: 'Find in paper' }).fill('the')
+  const hits = featureReader.locator('.match-count')
+  await expect(hits).toHaveText(/^[1-9]\d* \/ (?:[2-9]|[1-9]\d+)$/)
+  const previousHit = await hits.textContent()
+  await featureViewport.focus()
+  await features.keyboard.press('Control+g')
+  await expect(hits).not.toHaveText(previousHit)
+  await features.keyboard.press('Control+Shift+g')
+  await expect(hits).toHaveText(previousHit)
+  await featureReader.getByRole('button', { name: 'Close search' }).click()
+  await featureNumber.fill('1')
+  await featureNumber.press('Enter')
+  const selectedText = featurePane.locator('.page[data-page-number="1"] .textLayer span').first()
+  await selectedText.dblclick()
+  const quote = await featureReader.evaluate(() => getSelection().toString().trim())
+  assert(quote)
+  await action(featureReader, 'Highlights and notes')
+  const markDialog = featureReader.getByRole('dialog', { name: 'Highlights and notes' })
+  await markDialog.getByRole('textbox', { name: 'Note on selected text' }).fill('Read next week.')
+  await markDialog.getByRole('button', { name: 'Save note' }).click()
+  const savedMarks = markDialog.getByRole('list', { name: 'Saved highlights and notes' })
+  await expect(savedMarks).toContainText(quote)
+  await expect(savedMarks).toContainText('Read next week.')
+  await markDialog.getByRole('button', { name: 'Close highlights and notes' }).click()
+  await expect(featurePane.locator('.pdf-mark-highlight').first()).toBeVisible()
+  await features.reload()
+  const refreshed = await readerFrame(features)
+  await visiblePdf(refreshed)
+  await action(refreshed, 'Highlights and notes')
+  const refreshedDialog = refreshed.getByRole('dialog', { name: 'Highlights and notes' })
+  await expect(
+    refreshedDialog.getByRole('list', { name: 'Saved highlights and notes' }),
+  ).toContainText('Read next week.')
+  await refreshedDialog.getByRole('button', { name: 'Delete highlight' }).click()
+  await expect(
+    refreshedDialog.getByRole('list', { name: 'Saved highlights and notes' }),
+  ).toHaveCount(0)
+  console.log('PASS: default zoom, page and search shortcuts, and persistent highlights and notes')
 
   // Site access is optional and title-specific; PDF reading needs no host grant.
   const manifest = JSON.parse(await readFile(join(directory, 'manifest.json'), 'utf8'))

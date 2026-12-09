@@ -1,3 +1,6 @@
+import type { PdfMark } from './marks'
+import type { DocumentPayload } from './types'
+
 /** Coordinates are in unrotated page points, measured from the top-left. */
 export interface PdfPoint {
   page: number
@@ -14,7 +17,7 @@ export interface SyncTarget extends PdfPoint {
 }
 
 export interface ReaderHost {
-  readDocument(id: string): Promise<Uint8Array>
+  readDocument(id: string): Promise<DocumentPayload>
   assetUrl(path: string): string
   createWorker(): Promise<{ port: Worker; dispose(): void }>
   useWorkerFetch?: boolean
@@ -22,4 +25,10 @@ export interface ReaderHost {
   toggleFullscreen?: () => Promise<void>
   restart?: () => Promise<void>
   syncToSource?: (documentId: string, point: PdfPoint) => Promise<void>
+  marks?: {
+    list(key: string): Promise<PdfMark[]>
+    put(key: string, mark: PdfMark): Promise<void>
+    remove(key: string, id: string): Promise<void>
+    watch?(key: string, onChange: () => void): () => void
+  }
 }

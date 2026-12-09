@@ -22,7 +22,11 @@ Use **Reader settings → Open PDFs in Margin PDF** to disable automatic handlin
 
 The reader uses one compact bar containing the logo, page/zoom controls, the document title in the middle when there is room, and document actions. Click or focus either reading pane to control that pane from the bar. Local files open from the welcome screen, drag-and-drop or Ctrl/Cmd+O. Printing and fullscreen are in **More reader actions**, with download moving there on narrow screens.
 
-Ctrl/Cmd+Plus (or equals), Minus and the numeric keypad's plus/minus zoom only the active PDF pane, including while a page number or search field has focus. Ctrl/Cmd+0 fits the pane to its width. For full-page PDFs, Chrome's browser zoom controls also zoom the active PDF pane while the toolbar stays at its normal size. Embedded PDFs leave the surrounding web page's browser zoom unchanged.
+Ctrl/Cmd+Plus (or equals), Minus and the numeric keypad's plus/minus zoom only the active PDF pane, including while a page number or search field has focus. Ctrl/Cmd+0 fits the pane to its width. Hold Ctrl (or Cmd on macOS) and scroll up or down to zoom the PDF pane under the pointer. For full-page PDFs, Chrome's browser zoom controls also zoom the active PDF pane while the toolbar stays at its normal size. For embedded PDFs, the surrounding page retains its own browser zoom controls.
+
+Ctrl/Cmd+Shift+0 fits the whole page. Ctrl+Alt+0 (Cmd+Option+0 on macOS) sets 100% zoom. Use **Default zoom** in Reader settings for PDFs without a saved reading position. Ctrl+Alt+G (Cmd+Option+G on macOS) focuses the page number field. Press J or K in the PDF pane for the next or previous page. Ctrl/Cmd+G goes to the next search match, and adding Shift goes to the previous one.
+
+Select PDF text, then choose **More reader actions → Highlights and notes** to save a highlight or note. You can also add a note to the current page. The saved list lets you revisit, edit, and delete marks. Chrome stores them locally by PDF contents. Download and print use the source PDF.
 
 Use Chrome’s Reload to obtain a new copy from the source. Desktop file watching and SyncTeX are not available in the extension. PDFs are limited to 128 MiB. Printing prepares pages sequentially using one reusable canvas and compressed image tiles at 150 DPI; it has no page-count or combined raster-area cutoff. The working canvas is bounded to 8,388,608 pixels per tile, and large sheets use multiple tiles.
 
@@ -30,12 +34,12 @@ In **Reader settings → PDF tab titles**, choose whether full-page PDFs retain 
 
 ## Privacy and packaging
 
-The required permissions are `storage` for preferences and optional reading positions, and `scripting` for the opt-in tab-title feature. Site access is optional and requested only when applying title rules. PDF reading needs no site access. No network interception, persistent content scripts, telemetry, remote code or external services are used. Reading positions are stored locally by content fingerprint, capped at 100, and can be cleared. The privacy policy is bundled at `privacy.html` and accessible from the reader.
+The required permissions are `storage` for preferences, saved highlights and notes, and optional reading positions, and `scripting` for the opt-in tab-title feature. Site access is optional and requested only when applying title rules. PDF reading needs no site access. No network interception, persistent content scripts, telemetry, remote code or external services are used. Reading positions are stored locally by content fingerprint, capped at 100, and can be cleared. The privacy policy is bundled at `privacy.html` and accessible from the reader.
 
 `npm run dist:chrome` builds a ZIP with `manifest.json` at its root:
 
 ```text
-dist/margin-pdf-chrome-0.2.0.zip
+dist/margin-pdf-chrome-0.4.1.zip
 ```
 
 Upload this ZIP to the Chrome Web Store developer dashboard. See [STORE_LISTING.md](STORE_LISTING.md) for listing copy, permission justification, screenshots, and remaining account/hosting steps. Store approval is determined by Google; building the package does not publish it.

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.4.1 — 2026-12-09
+
+- Rewrote the project README with shorter installation and build instructions.
+
+## 0.4.0 — 2026-11-22
+
+- Desktop and Chrome: added keyboard shortcuts for page jumps, search matches, Fit Page, and 100% zoom.
+- Desktop and Chrome: added a default zoom setting for PDFs without a saved reading position.
+- Desktop and Chrome: save text highlights and notes locally by PDF contents, with controls to revisit, edit, and delete them.
+
+## 0.3.5 — 2026-11-22
+
+- Desktop and Chrome: Ctrl+mouse wheel zooms the PDF pane under the pointer while the reader controls stay at their usual size. Cmd+mouse wheel also works on macOS.
+
+## 0.3.4 — 2026-11-18
+
+- VS Code: restored the Show in PDF row above the current source line as an optional setting, disabled by default. Enable `marginPdf.showInPdfCodeLens` in settings; the gutter lightbulb has its own independent toggle.
+
+## 0.3.3 — 2026-11-18
+
+- VS Code: moved Show in PDF from the status bar to the native lightbulb menu beside the source line number. The action uses the existing gutter without adding a row or shifting source text.
+
+## 0.3.2 — 2026-11-18
+
+- VS Code: moved Show in PDF from a moving CodeLens row to the status bar, keeping source lines stationary. The line-number context menu remains available.
+- VS Code: PDF scrollbars have opaque, outlined thumbs with contrasting colors in light, dark and high-contrast themes.
+
+## 0.3.1 — 2026-11-17
+
+- VS Code: Ctrl+mouse-wheel zooms the PDF pane under the pointer without changing the source editor or interface scale. Ordinary wheel scrolling is unchanged.
+
+## 0.3.0 — 2026-11-17
+
+- VS Code: added Show in PDF to the LaTeX line-number context menu and above the current source line.
+- VS Code: the current-line link can be disabled with `marginPdf.showInPdfCodeLens`; both controls use the compiled SyncTeX mapping and preserve source focus and selection.
+- VS Code: Ctrl/Cmd+plus and minus zoom the selected PDF pane while leaving the editor and interface scale unchanged.
+
 ## 0.2.0 — 2026-11-11
 
 - Removed promotional copy and visible pane names across editions.

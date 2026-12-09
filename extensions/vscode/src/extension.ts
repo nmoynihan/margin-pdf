@@ -10,6 +10,8 @@ import type { PdfPoint, SyncTarget } from '../../../src/shared/reader-host'
 import type { HostMessage, ReaderState, WebviewMessage } from '../../../src/shared/vscode'
 import { conventionalPdf, exists, resolveInput, sourceRoot } from './paths'
 import { forward, reverse } from './synctex'
+import { registerSourceActions, type SourceLine } from './source-actions'
+import { SourceCodeLensProvider } from './source-codelens'
 
 interface Pairing {
   pdf: string
@@ -313,15 +315,18 @@ export function activate(context: vscode.ExtensionContext) {
       })
     return pdf
   }
-  const syncFromCursor = async () => {
+  const syncFromSource = async (uri: vscode.Uri, position: vscode.Position) => {
     guardSync()
-    const editor = vscode.window.activeTextEditor
-    if (!editor) throw new Error('Place the cursor in a LaTeX source file first.')
+    guardLocal(uri)
     const version = ++forwardVersion
-    const source = editor.document.uri.fsPath
-    const line = editor.selection.active.line + 1
-    const column = editor.selection.active.character + 1
-    const pdf = await resolvePdf(editor.document.uri)
+    const sourceDocument = await vscode.workspace.openTextDocument(uri)
+    if (version !== forwardVersion) return
+    if (position.line >= sourceDocument.lineCount)
+      throw new Error('This source line is no longer available. Try again.')
+    const source = uri.fsPath
+    const line = position.line + 1
+    const column = position.character + 1
+    const pdf = await resolvePdf(uri)
     if (!pdf || version !== forwardVersion) return
     const target = await forward(options(pdf), pdf.fsPath, source, line, column)
     if (version !== forwardVersion) return
@@ -351,7 +356,37 @@ export function activate(context: vscode.ExtensionContext) {
     panel.target = { ...target, pageBox: pageBounds, requestId: ++requestId }
     if (panel.ready) await post(panel, { type: 'sync', target: panel.target })
   }
+  const syncFromCursor = async () => {
+    guardSync()
+    const editor = vscode.window.activeTextEditor
+    if (!editor) throw new Error('Place the cursor in a LaTeX source file first.')
+    await syncFromSource(editor.document.uri, editor.selection.active)
+  }
+  const showInPdf = async (source?: SourceLine) => {
+    guardSync()
+    if (
+      !source ||
+      !(source.uri instanceof vscode.Uri) ||
+      !Number.isSafeInteger(source.lineNumber) ||
+      source.lineNumber < 1
+    )
+      throw new Error('Choose a line in a LaTeX source file first.')
+    await syncFromSource(source.uri, new vscode.Position(source.lineNumber - 1, 0))
+  }
+  const sourceCodeLens = new SourceCodeLensProvider()
+  const zoom = (command: 'zoom-in' | 'zoom-out') => {
+    const panel = [...documents.values()]
+      .flatMap((document) => [...document.panels])
+      .find((panel) => panel.webviewPanel.active)
+    if (panel?.ready) return post(panel, { type: 'command', command })
+  }
   context.subscriptions.push(
+    registerSourceActions(),
+    sourceCodeLens,
+    vscode.languages.registerCodeLensProvider(
+      { language: 'latex', scheme: 'file' },
+      sourceCodeLens,
+    ),
     vscode.commands.registerCommand('marginPdf.openBeside', (uri?: vscode.Uri) =>
       report(() => openBeside(uri)),
     ),
@@ -359,6 +394,11 @@ export function activate(context: vscode.ExtensionContext) {
       report(() => openBeside(undefined, true)),
     ),
     vscode.commands.registerCommand('marginPdf.syncFromCursor', () => report(syncFromCursor)),
+    vscode.commands.registerCommand('marginPdf.showInPdf', (source?: SourceLine) =>
+      report(() => showInPdf(source)),
+    ),
+    vscode.commands.registerCommand('marginPdf.zoomIn', () => zoom('zoom-in')),
+    vscode.commands.registerCommand('marginPdf.zoomOut', () => zoom('zoom-out')),
   )
   if (context.extensionMode === vscode.ExtensionMode.Test)
     context.subscriptions.push(

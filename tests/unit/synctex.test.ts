@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cp, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DOMMatrix } from '@napi-rs/canvas'
@@ -124,5 +124,9 @@ it.skipIf(!hasTex)(
         1,
       ),
     ).rejects.toThrow('not found')
+    await rename(join(output, 'main.synctex.gz'), join(output, 'main.synctex.gz.away'))
+    await expect(forward(options, pdf, join(project, 'chapter.tex'), 3, 1)).rejects.toThrow(
+      '-synctex=1',
+    )
   },
 )

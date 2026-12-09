@@ -1,4 +1,5 @@
 import type { IpcRequests } from '../shared/types'
+import { isMarkId, isMarkKey, isPdfMark } from '../shared/marks'
 
 export const productionCSP =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' blob:; worker-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
@@ -8,6 +9,7 @@ export function validateArguments(channel: keyof IpcRequests, args: unknown[]) {
     'open-dropped',
     'reopen',
     'read-document',
+    'list-marks',
     'watch-documents',
     'save-session',
     'ready-to-close',
@@ -16,8 +18,14 @@ export function validateArguments(channel: keyof IpcRequests, args: unknown[]) {
     'restart',
     'set-compact',
   ].includes(channel)
-  if (args.length !== (oneArgument ? 1 : 0)) throw new Error('Invalid request arguments')
+  const twoArguments = channel === 'save-mark' || channel === 'delete-mark'
+  if (args.length !== (twoArguments ? 2 : oneArgument ? 1 : 0))
+    throw new Error('Invalid request arguments')
   const value = args[0]
+  if ((channel === 'list-marks' || twoArguments) && !isMarkKey(value))
+    throw new Error('Invalid PDF fingerprint')
+  if (channel === 'save-mark' && !isPdfMark(args[1])) throw new Error('Invalid PDF mark')
+  if (channel === 'delete-mark' && !isMarkId(args[1])) throw new Error('Invalid PDF mark ID')
   if (channel === 'watch-documents') {
     if (
       !Array.isArray(value) ||

@@ -11,12 +11,13 @@ import {
   RotateCw,
   Search,
 } from 'lucide-react'
-import type { PaneSnapshot, ReadingPosition } from '../../../shared/types'
+import { zoomPresets, type PaneSnapshot, type ReadingPosition } from '../../../shared/types'
 import { PaneController, type PaneStatus } from '../pdf/PaneController'
 import type { Destination } from '../pdf/destinations'
 import type { LoadedDocument } from '../pdf/engine'
 import type { PreviewRequest } from './Preview'
 import { IconButton } from './Controls'
+import type { PdfMark } from '../../../shared/marks'
 
 export function ReaderPane({
   pane,
@@ -35,6 +36,7 @@ export function ReaderPane({
   onNavigation,
   onError,
   toolbarTarget,
+  marks,
 }: {
   pane: PaneSnapshot
   loaded: LoadedDocument
@@ -52,6 +54,7 @@ export function ReaderPane({
   onNavigation(): void
   onError(message: string): void
   toolbarTarget?: HTMLElement | null
+  marks: PdfMark[]
 }) {
   const container = useRef<HTMLDivElement>(null)
   const controller = useRef<PaneController | null>(null)
@@ -174,11 +177,30 @@ export function ReaderPane({
         if (hovered) requestPreview(hovered)
       })
     }
+    const mac = navigator.platform.includes('Mac')
+    const wheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || (mac && event.metaKey)) || event.altKey) return
+      const { deltaMode, deltaY } = event
+      if (!Number.isFinite(deltaY) || deltaY === 0) return
+
+      event.preventDefault()
+      event.stopPropagation()
+      root.focus({ preventScroll: true })
+      const unit =
+        deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? 16
+          : deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? root.clientHeight
+            : 1
+      const steps = Math.max(-1, Math.min(1, (-deltaY * unit) / 100))
+      view.zoomBy(1.2 ** steps)
+    }
     root.addEventListener('pointerover', enter)
     root.addEventListener('pointerout', leave)
     root.addEventListener('focusin', enter)
     root.addEventListener('focusout', leave)
     root.addEventListener('scroll', scroll, { passive: true })
+    root.addEventListener('wheel', wheel, { capture: true, passive: false })
     return () => {
       hoverVersion++
       cancelAnimationFrame(scrollFrame)
@@ -188,10 +210,12 @@ export function ReaderPane({
       root.removeEventListener('focusin', enter)
       root.removeEventListener('focusout', leave)
       root.removeEventListener('scroll', scroll)
+      root.removeEventListener('wheel', wheel, true)
       view.dispose()
       controller.current = null
     }
   }, [loaded, pane.id])
+  useEffect(() => controller.current?.setMarks(marks), [marks, loaded])
 
   useEffect(() => {
     if (!pageDirty.current) setPageInput(loaded.labels?.[status.page - 1] ?? String(status.page))
@@ -257,17 +281,14 @@ export function ReaderPane({
         value={['page-width', 'page-fit', 'auto'].includes(status.zoom) ? status.zoom : 'custom'}
         onChange={(event) => controller.current?.zoom(event.target.value)}
       >
-        <option value="page-width">Fit width</option>
-        <option value="page-fit">Fit page</option>
-        <option value="auto">Automatic</option>
+        {zoomPresets.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
         <option value="custom" disabled>
           {Math.round(status.scale * 100)}%
         </option>
-        {[0.5, 0.75, 1, 1.25, 1.5, 2, 3].map((value) => (
-          <option key={value} value={String(value)}>
-            {value * 100}%
-          </option>
-        ))}
       </select>
       <IconButton icon={Plus} label="Zoom in" onClick={() => controller.current?.zoomBy(1.2)} />
       <IconButton

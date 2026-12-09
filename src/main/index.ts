@@ -14,11 +14,13 @@ import { dirname, join, relative, resolve, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { mkdir, copyFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { ReaderStore } from './store'
 import { DocumentMonitor } from './DocumentMonitor'
 import type { AppCommand, DesktopEvents, IpcRequests } from '../shared/types'
 import { productionCSP, validateArguments } from './security'
 import { zoomShortcut } from '../shared/shortcuts'
+import { MarkStore } from './MarkStore'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const developmentURL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
@@ -127,6 +129,7 @@ else {
   })
   void app.whenReady().then(async () => {
     store = new ReaderStore(join(app.getPath('userData'), 'reader-state.json'))
+    const marks = new MarkStore(join(app.getPath('userData'), 'pdf-marks'))
     await store.load()
     const monitor = new DocumentMonitor(
       (id) => store.inspect(id),
@@ -223,7 +226,14 @@ else {
       return openPaths(paths)
     })
     handle('reopen', (id: string) => store.reopen(id))
-    handle('read-document', (id: string) => store.read(id))
+    handle('read-document', async (id: string) => {
+      const bytes = await store.read(id)
+      const markKey = createHash('sha256').update(bytes).digest('hex')
+      return { bytes, markKey }
+    })
+    handle('list-marks', (key) => marks.list(key))
+    handle('save-mark', (key, mark) => marks.put(key, mark))
+    handle('delete-mark', (key, id) => marks.remove(key, id))
     handle('watch-documents', (documents) => monitor.setDocuments(documents))
     handle('save-session', (snapshot: unknown) => store.saveSession(snapshot))
     handle('ready-to-close', async (snapshot: unknown) => {

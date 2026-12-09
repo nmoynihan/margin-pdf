@@ -229,6 +229,163 @@ test('Ctrl plus and minus zoom only the active PDF pane, including equals and nu
   ).toBe(1)
 })
 
+test('Ctrl+mouse wheel zooms the hovered pane and an ordinary wheel scrolls it', async () => {
+  await launch('paper.pdf')
+  await page.getByRole('button', { name: 'Toggle split view', exact: true }).click()
+  const panes = page.locator('.reader-pane')
+  await expect(panes).toHaveCount(2)
+  for (const pane of await panes.all())
+    await pane.getByRole('combobox', { name: 'Zoom' }).selectOption('1')
+  const source = panes.first()
+  const reference = panes.nth(1)
+  const viewport = reference.locator('.pdf-container')
+  await source.locator('.pdf-container').focus()
+  await viewport.hover({ position: { x: 20, y: 40 } })
+
+  const wheel = async (deltaY: number, modifier: 'Control' | 'Meta') => {
+    await page.keyboard.down(modifier)
+    try {
+      await page.mouse.wheel(0, deltaY)
+    } finally {
+      await page.keyboard.up(modifier)
+    }
+  }
+  const scale = (pane: typeof source) =>
+    pane
+      .locator('.pdfViewer')
+      .evaluate(
+        (element) =>
+          parseFloat(getComputedStyle(element).getPropertyValue('--scale-factor')) / (4 / 3),
+      )
+
+  await wheel(-100, 'Control')
+  await expect.poll(() => scale(reference)).toBeCloseTo(1.2, 5)
+  await expect(reference).toHaveClass(/active-pane/)
+  expect(await scale(source)).toBeCloseTo(1, 5)
+  expect(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.getZoomFactor(),
+    ),
+  ).toBe(1)
+  await wheel(100, 'Control')
+  await expect.poll(() => scale(reference)).toBeCloseTo(1, 5)
+  if (process.platform === 'darwin') {
+    await wheel(-20, 'Meta')
+    await expect.poll(() => scale(reference)).toBeCloseTo(1.2 ** 0.2, 5)
+    await wheel(20, 'Meta')
+    await expect.poll(() => scale(reference)).toBeCloseTo(1, 5)
+  }
+  const scrollTop = () => viewport.evaluate((element) => element.scrollTop)
+  const beforeScroll = await scrollTop()
+  await page.mouse.wheel(0, 160)
+  await expect.poll(scrollTop).toBeGreaterThan(beforeScroll)
+  expect(await scale(reference)).toBeCloseTo(1, 5)
+})
+
+test('reader shortcuts jump, repeat search, and set page zoom', async () => {
+  await launch('paper.pdf')
+  const pane = page.locator('.reader-pane').first()
+  const viewport = pane.locator('.pdf-container')
+  const number = pane.getByRole('textbox', { name: 'Page number' })
+  await viewport.focus()
+  await page.keyboard.press('Control+Alt+g')
+  await expect(number).toBeFocused()
+  await number.fill('3')
+  await number.press('Enter')
+  await expect(number).toHaveValue('3')
+  await viewport.focus()
+  await page.keyboard.press('j')
+  await expect(number).toHaveValue('4')
+  await page.keyboard.press('k')
+  await expect(number).toHaveValue('3')
+  await page.keyboard.press('Control+Shift+0')
+  await expect(pane.getByRole('combobox', { name: 'Zoom' })).toHaveValue('page-fit')
+  await page.keyboard.press('Control+Alt+0')
+  await expect(pane.locator('option[value="custom"]')).toHaveText('100%')
+  await expect(pane.getByRole('combobox', { name: 'Zoom' })).toHaveValue('custom')
+
+  await page.getByRole('button', { name: 'Find in paper', exact: true }).click()
+  await pane.getByRole('textbox', { name: 'Find in paper' }).fill('the')
+  const count = pane.locator('.match-count')
+  await expect(count).toHaveText(/^[1-9]\d* \/ (?:[2-9]|[1-9]\d+)$/)
+  const before = await count.textContent()
+  await viewport.focus()
+  await page.keyboard.press('Control+g')
+  await expect(count).not.toHaveText(before!)
+  await page.keyboard.press('Control+Shift+g')
+  await expect(count).toHaveText(before!)
+  await expect(viewport).toBeFocused()
+})
+
+test('default zoom survives restart and applies to new documents', async () => {
+  await launch('paper.pdf')
+  await page.getByRole('button', { name: 'Options', exact: true }).click()
+  const options = page.getByRole('dialog', { name: 'Options' })
+  await options.getByRole('tab', { name: 'Layout' }).click()
+  await options.getByRole('combobox', { name: 'Default zoom' }).selectOption('page-fit')
+  await options.getByRole('button', { name: 'Save options' }).click()
+  await expect(page.getByRole('combobox', { name: 'Zoom' })).toHaveValue('page-width')
+  const directory = userData
+  await app.close()
+  await launch('long.pdf', directory)
+  await expect(page.getByRole('combobox', { name: 'Zoom' })).toHaveValue('page-fit')
+  await page.locator('[role="tab"][title="paper.pdf"]').click()
+  await expect(page.getByRole('combobox', { name: 'Zoom' })).toHaveValue('page-width')
+})
+
+test('saved PDF highlights and notes persist and follow rotation', async () => {
+  await launch('paper.pdf')
+  const span = page.locator('.page[data-page-number="1"] .textLayer span').first()
+  await expect(span).toBeAttached()
+  const quote = await span.evaluate((element) => {
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    const selection = getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return selection.toString().trim()
+  })
+  expect(quote).not.toBe('')
+  const openMarks = () =>
+    page.getByRole('button', { name: 'Highlights and notes', exact: true }).click()
+  await openMarks()
+  const dialog = page.getByRole('dialog', { name: 'Highlights and notes' })
+  await dialog.getByRole('button', { name: 'Save highlight' }).click()
+  const saved = dialog.getByRole('list', { name: 'Saved highlights and notes' })
+  await expect(saved).toContainText(quote)
+  await saved.getByRole('button', { name: 'Add note' }).click()
+  await dialog.getByRole('textbox', { name: 'Edit note' }).fill('Check this argument again.')
+  await dialog.getByRole('button', { name: 'Save changes' }).click()
+  await expect(saved).toContainText('Check this argument again.')
+  await page.screenshot({ path: 'test-results/highlights-and-notes.png' })
+  await dialog.getByRole('button', { name: 'Close highlights and notes' }).click()
+  const highlight = page.locator('.pdf-mark-highlight').first()
+  await expect(highlight).toBeVisible()
+  const before = await highlight.getAttribute('style')
+  await page.getByRole('button', { name: 'Rotate clockwise', exact: true }).click()
+  await expect(highlight).not.toHaveAttribute('style', before!)
+  await expect(highlight).toBeVisible()
+  const directory = userData
+  await app.close()
+  await launch('paper.pdf', directory)
+  await openMarks()
+  const restoredDialog = page.getByRole('dialog', { name: 'Highlights and notes' })
+  const restoredMarks = restoredDialog.getByRole('list', { name: 'Saved highlights and notes' })
+  await expect(restoredMarks).toContainText('Check this argument again.')
+  await restoredMarks.getByRole('button', { name: 'Page 1', exact: true }).click()
+  await expect(restoredDialog).toHaveCount(0)
+  await expect(page.locator('.pdf-container')).toBeFocused()
+  await openMarks()
+  await restoredDialog.getByRole('textbox', { name: 'Note on page 1' }).fill('Read the appendix.')
+  await restoredDialog.getByRole('button', { name: 'Save note' }).click()
+  await expect(restoredMarks).toContainText('Read the appendix.')
+  await restoredMarks.getByRole('button', { name: 'Delete highlight' }).click()
+  await expect(restoredMarks).not.toContainText('Check this argument again.')
+  await restoredMarks.getByRole('button', { name: 'Delete note' }).click()
+  await expect(restoredMarks).toHaveCount(0)
+  await expect(page.locator('.pdf-mark-highlight, .pdf-mark-note')).toHaveCount(0)
+})
+
 test('PDF text can be selected and copied through the native edit shortcut', async () => {
   await launch('paper.pdf')
   await expect(page.locator('.reader-pane .textLayer span').first()).toBeAttached()
@@ -320,7 +477,9 @@ test('password handling allows retry without storing the password', async () => 
   await expect(page.getByText('That password didn’t work.')).toBeVisible()
   await page.getByRole('textbox', { name: 'PDF password' }).fill('read')
   await page.getByRole('button', { name: 'Unlock paper' }).click()
-  await expect(page.locator('.reader-pane canvas')).toBeVisible()
+  await expect(
+    page.locator('.reader-pane .page[data-page-number="1"] .canvasWrapper canvas:visible'),
+  ).toBeVisible()
   await app.close()
   const saved = await readFile(join(userData, 'reader-state.json'), 'utf8')
   expect(saved).not.toContain('"password"')

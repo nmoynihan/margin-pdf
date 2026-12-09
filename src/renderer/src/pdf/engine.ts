@@ -26,6 +26,7 @@ export interface LoadedDocument {
   title: string
   outline: Awaited<ReturnType<PDFDocumentProxy['getOutline']>> | null
   labels: string[] | null
+  markKey?: string
   destroy(): Promise<void>
 }
 
@@ -73,7 +74,7 @@ export function startDocument(
       retainedDocuments.set(descriptor.id, (retainedDocuments.get(descriptor.id) ?? 0) + 1)
       reserved = true
       const host = readerHost()
-      const data = await host.readDocument(descriptor.id)
+      const { bytes: data, markKey } = await host.readDocument(descriptor.id)
       abort.signal.throwIfAborted()
       if (retainedBytes - reservedBytes + data.byteLength > MAX_LOADED_BYTES)
         throw new Error('The document loading budget is full. Close another paper and try again.')
@@ -115,6 +116,7 @@ export function startDocument(
         title,
         outline: outline.status === 'fulfilled' ? outline.value : null,
         labels: labels.status === 'fulfilled' ? labels.value : null,
+        markKey,
         async destroy() {
           resolver.clear()
           await destroy()

@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Palette, PanelsTopLeft, X } from 'lucide-react'
-import { defaultLayout, type SessionSnapshot, type WorkspaceLayout } from '../../../shared/types'
+import {
+  defaultLayout,
+  zoomPreset,
+  zoomPresets,
+  type SessionSnapshot,
+  type WorkspaceLayout,
+} from '../../../shared/types'
 import { SkinBrowser } from './SkinBrowser'
 import { skinDefinition } from '../skins'
 
-export type Preferences = Pick<SessionSnapshot, 'skin' | 'theme' | 'layout'>
+export type Preferences = Pick<SessionSnapshot, 'skin' | 'theme' | 'layout' | 'defaultZoom'>
 
 const fields: { key: keyof WorkspaceLayout; label: string; hint: string; values: string[] }[] = [
   {
@@ -210,6 +216,21 @@ export function Options({
                   </select>
                 </label>
               ))}
+              <label>
+                <span>Default zoom</span>
+                <small>For PDFs without a saved reading position</small>
+                <select
+                  value={draft.defaultZoom}
+                  onChange={(event) => update({ defaultZoom: zoomPreset(event.target.value) })}
+                  aria-label="Default zoom"
+                >
+                  {zoomPresets.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           </section>
         </div>

@@ -1,7 +1,7 @@
 import { configureReaderHost } from '../../src/renderer/src/host'
 import { createDesktopHost } from '../../src/renderer/src/desktop-host'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { DocumentDescriptor } from '../../src/shared/types'
+import type { DocumentDescriptor, DocumentPayload } from '../../src/shared/types'
 
 vi.mock('pdfjs-dist', () => ({
   PDFWorker: class {
@@ -46,12 +46,12 @@ describe('document loading admission', () => {
       desktop: {
         readDocument: vi.fn(
           () =>
-            new Promise<Uint8Array>((resolve) => {
+            new Promise<DocumentPayload>((resolve) => {
               active++
               peak = Math.max(peak, active)
               reads.push(() => {
                 active--
-                resolve(new Uint8Array(10))
+                resolve({ bytes: new Uint8Array(10) })
               })
             }),
         ),
@@ -73,7 +73,9 @@ describe('document loading admission', () => {
   })
 
   it('caps retained documents and releases capacity on close', async () => {
-    vi.stubGlobal('window', { desktop: { readDocument: vi.fn(async () => new Uint8Array(10)) } })
+    vi.stubGlobal('window', {
+      desktop: { readDocument: vi.fn(async () => ({ bytes: new Uint8Array(10) })) },
+    })
     const loaded = []
     for (let id = 0; id < 8; id++)
       loaded.push(await startDocument(descriptor(id), () => {}).promise)
@@ -91,7 +93,9 @@ describe('document loading admission', () => {
 
 it('enforces the aggregate byte budget without allocating oversized buffers', async () => {
   const size = 100 * 1024 * 1024
-  vi.stubGlobal('window', { desktop: { readDocument: vi.fn(async () => ({ byteLength: size })) } })
+  vi.stubGlobal('window', {
+    desktop: { readDocument: vi.fn(async () => ({ bytes: { byteLength: size } })) },
+  })
   // The mocked parser does not need actual bytes to test the admission boundary.
   const first = await startDocument({ ...descriptor(1), size }, () => {}).promise
   const second = await startDocument({ ...descriptor(2), size }, () => {}).promise

@@ -1,11 +1,20 @@
 import { sanitizeSession } from '../../../src/shared/session'
-import type { Skin, TabSnapshot, Theme } from '../../../src/shared/types'
+import { isPdfMark } from '../../../src/shared/marks'
+import type { ReaderHost } from '../../../src/shared/reader-host'
+import {
+  defaultZoomPreset,
+  type Skin,
+  type TabSnapshot,
+  type Theme,
+  type ZoomPreset,
+} from '../../../src/shared/types'
 import { chromeAPI } from './chrome'
 import { normalizeTitleDomains, type TitleMode } from './title-rules'
 
 export interface Preferences {
   theme: Theme
   skin: Skin
+  defaultZoom: ZoomPreset
   remember: boolean
   titleMode: TitleMode
   titleDomains: string[]
@@ -13,6 +22,7 @@ export interface Preferences {
 export const defaultPreferences: Preferences = {
   theme: 'system',
   skin: 'classic',
+  defaultZoom: defaultZoomPreset,
   remember: false,
   titleMode: 'website',
   titleDomains: ['arxiv.org'],
@@ -34,6 +44,7 @@ export async function readPreferences(): Promise<Preferences> {
   return {
     theme: clean.theme,
     skin: clean.skin,
+    defaultZoom: clean.defaultZoom,
     remember: value.remember === true,
     titleMode:
       value.titleMode === 'all' || value.titleMode === 'domains' ? value.titleMode : 'website',
@@ -64,9 +75,11 @@ export function savePosition(snapshot: TabSnapshot): Promise<void> {
         await chromeAPI.storage.local.remove(`position:${snapshot.documentId}`)
         return
       }
-      const all = await chromeAPI.storage.local.get(null)
+      const keys = (await chromeAPI.storage.local.getKeys()).filter((key) =>
+        key.startsWith('position:'),
+      )
+      const all = await chromeAPI.storage.local.get(keys)
       const old = Object.entries(all)
-        .filter(([key]) => key.startsWith('position:'))
         .sort(
           (a, b) =>
             Number((b[1] as { updated: number }).updated) -
@@ -83,9 +96,32 @@ export function forgetPositions(): Promise<void> {
   writes = writes
     .catch(() => {})
     .then(async () => {
-      const all = await chromeAPI.storage.local.get(null)
-      const keys = Object.keys(all).filter((key) => key.startsWith('position:'))
+      const keys = (await chromeAPI.storage.local.getKeys()).filter((key) =>
+        key.startsWith('position:'),
+      )
       if (keys.length) await chromeAPI.storage.local.remove(keys)
     })
   return writes
+}
+
+const markPrefix = (key: string) => `mark:${key}:`
+
+export const browserMarks: NonNullable<ReaderHost['marks']> = {
+  async list(key) {
+    const prefix = markPrefix(key)
+    const keys = (await chromeAPI.storage.local.getKeys()).filter((name) => name.startsWith(prefix))
+    const values = await chromeAPI.storage.local.get(keys)
+    return Object.values(values).filter(isPdfMark)
+  },
+  put: (key, mark) => chromeAPI.storage.local.set({ [`${markPrefix(key)}${mark.id}`]: mark }),
+  remove: (key, id) => chromeAPI.storage.local.remove(`${markPrefix(key)}${id}`),
+  watch(key, onChange) {
+    const prefix = markPrefix(key)
+    const listener = (changes: Record<string, unknown>, area: string) => {
+      if (area === 'local' && Object.keys(changes).some((name) => name.startsWith(prefix)))
+        onChange()
+    }
+    chromeAPI.storage.onChanged.addListener(listener)
+    return () => chromeAPI.storage.onChanged.removeListener(listener)
+  },
 }

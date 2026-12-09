@@ -23,10 +23,12 @@ import {
   type Theme,
   type Skin,
   type WorkspaceLayout,
+  type ZoomPreset,
   defaultLayout,
+  defaultZoomPreset,
 } from '../../shared/types'
 import { sanitizeSession } from '../../shared/session'
-import { zoomShortcut } from '../../shared/shortcuts'
+import { readingShortcut, zoomShortcut } from '../../shared/shortcuts'
 import { DocumentTab, newTabSnapshot } from './components/DocumentTab'
 import { preparePrint } from './pdf/printing'
 import type { LoadedDocument } from './pdf/engine'
@@ -51,6 +53,7 @@ export default function App() {
   const [skin, setSkin] = useState<Skin>('classic')
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [layout, setLayout] = useState<WorkspaceLayout>(defaultLayout)
+  const [defaultZoom, setDefaultZoom] = useState<ZoomPreset>(defaultZoomPreset)
   const [preview, setPreview] = useState<Preferences | null>(null)
   const [systemDark, setSystemDark] = useState(
     () => window.matchMedia('(prefers-color-scheme: dark)').matches,
@@ -68,8 +71,8 @@ export default function App() {
   const printFocus = useRef<HTMLElement | null>(null)
   const printCancel = useRef<HTMLButtonElement>(null)
   const snapshots = useRef(new Map<string, TabSnapshot>())
-  const current = useRef({ tabs, activeId, theme, skin, layout, sidebar, platform })
-  current.current = { tabs, activeId, theme, skin, layout, sidebar, platform }
+  const current = useRef({ tabs, activeId, theme, skin, layout, defaultZoom, sidebar, platform })
+  current.current = { tabs, activeId, theme, skin, layout, defaultZoom, sidebar, platform }
   const handlers = useRef(new Map<string, (command: AppCommand) => void>())
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const initialized = useRef(false)
@@ -92,6 +95,7 @@ export default function App() {
       theme: current.current.theme,
       skin: current.current.skin,
       layout: current.current.layout,
+      defaultZoom: current.current.defaultZoom,
       sidebar: current.current.sidebar,
       rememberedTabs: [...snapshots.current.values()].slice(-100),
     }),
@@ -127,7 +131,9 @@ export default function App() {
       const next = [...previous]
       for (const descriptor of files)
         if (!next.some((tab) => tab.descriptor.id === descriptor.id)) {
-          const initial = snapshots.current.get(descriptor.id) ?? newTabSnapshot(descriptor.id)
+          const initial =
+            snapshots.current.get(descriptor.id) ??
+            newTabSnapshot(descriptor.id, current.current.defaultZoom)
           snapshots.current.set(descriptor.id, initial)
           next.push({ descriptor, initial })
         }
@@ -254,7 +260,8 @@ export default function App() {
           if (!restoredTabs.some((tab) => tab.descriptor.id === file.id))
             restoredTabs.push({
               descriptor: file,
-              initial: snapshots.current.get(file.id) ?? newTabSnapshot(file.id),
+              initial:
+                snapshots.current.get(file.id) ?? newTabSnapshot(file.id, restored.defaultZoom),
             })
         setTabs((previous) => [
           ...restoredTabs,
@@ -272,6 +279,7 @@ export default function App() {
         setTheme(restored.theme)
         setSkin(restored.skin)
         setLayout(restored.layout)
+        setDefaultZoom(restored.defaultZoom)
         setSidebar(restored.sidebar)
         setSystemDark(boot.systemDark)
         setPlatform(boot.platform)
@@ -295,7 +303,9 @@ export default function App() {
       })
     const key = (event: KeyboardEvent) => {
       if (document.querySelector('dialog[open]')) return
-      const shortcut = zoomShortcut(event, current.current.platform)
+      const shortcut =
+        zoomShortcut(event, current.current.platform) ??
+        (current.current.activeId && readingShortcut(event, current.current.platform))
       if (shortcut) {
         event.preventDefault()
         commandRef.current(shortcut)
@@ -331,7 +341,7 @@ export default function App() {
     },
     [],
   )
-  useEffect(scheduleSave, [tabs, activeId, theme, skin, layout, sidebar, scheduleSave])
+  useEffect(scheduleSave, [tabs, activeId, theme, skin, layout, defaultZoom, sidebar, scheduleSave])
   const watchedIds = tabs.map((tab) => tab.descriptor.id).join(',')
   useEffect(() => {
     if (booting) return
@@ -617,7 +627,7 @@ export default function App() {
       </main>
       {optionsOpen && (
         <Options
-          current={{ skin, theme, layout }}
+          current={{ skin, theme, layout, defaultZoom }}
           onPreview={setPreview}
           onClose={() => {
             setOptionsOpen(false)
@@ -627,6 +637,7 @@ export default function App() {
             setSkin(preferences.skin)
             setTheme(preferences.theme)
             setLayout(preferences.layout)
+            setDefaultZoom(preferences.defaultZoom)
             setPreview(null)
             setOptionsOpen(false)
           }}

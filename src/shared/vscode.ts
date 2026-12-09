@@ -19,6 +19,7 @@ export type HostMessage =
   | { type: 'result'; id: number; value?: unknown; error?: string }
   | { type: 'change'; change: DocumentChange }
   | { type: 'sync'; target: SyncTarget }
+  | { type: 'command'; command: 'zoom-in' | 'zoom-out' }
   | { type: 'probe'; id: number; action?: string; value?: unknown }
 
 export type WebviewMessage =

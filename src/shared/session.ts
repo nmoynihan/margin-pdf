@@ -3,6 +3,7 @@ import {
   initialPosition,
   skinIds,
   defaultLayout,
+  zoomPreset,
   type WorkspaceLayout,
   type SessionSnapshot,
   type ReadingPosition,
@@ -53,6 +54,7 @@ export function sanitizeSession(input: unknown): SessionSnapshot {
   if (!input || typeof input !== 'object' || (input as SessionSnapshot).version !== 1)
     return emptySession()
   const s = input as SessionSnapshot
+  const defaultZoom = zoomPreset(s.defaultZoom)
   const sanitizeTabs = (input: unknown): SessionSnapshot['tabs'] =>
     (Array.isArray(input) ? (input as SessionSnapshot['tabs']) : [])
       .slice(0, 100)
@@ -62,7 +64,7 @@ export function sanitizeSession(input: unknown): SessionSnapshot {
           .slice(0, 2)
           .filter((p) => p && typeof p.id === 'string')
           .map((p) => ({ id: p.id, position: sanitizePosition(p.position) }))
-        if (!panes.length) panes.push({ id: 'main', position: initialPosition() })
+        if (!panes.length) panes.push({ id: 'main', position: initialPosition(defaultZoom) })
         if (panes.length === 2 && panes[0].id === panes[1].id) panes[1].id += '-secondary'
         return {
           documentId: t.documentId,
@@ -81,6 +83,7 @@ export function sanitizeSession(input: unknown): SessionSnapshot {
     theme: ['system', 'light', 'dark'].includes(s.theme) ? s.theme : 'system',
     skin: skinIds.includes(s.skin) ? s.skin : 'classic',
     layout: sanitizeLayout(s.layout),
+    defaultZoom,
     sidebar: s.sidebar === 'thumbnails' ? 'thumbnails' : s.sidebar === null ? null : 'outline',
     rememberedTabs: sanitizeTabs(s.rememberedTabs),
   }
