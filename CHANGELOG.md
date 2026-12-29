@@ -3,6 +3,7 @@
 ## 0.7.0 — 2026-12-29
 
 - Desktop: added Ask agent for PDF excerpts and whole papers using an eligible ChatGPT plan. The reader sends the entire PDF only when selected for a question.
+- Updated the Vite and parse5 build dependencies to address security advisories.
 
 ## 0.6.0 — 2026-12-27
 

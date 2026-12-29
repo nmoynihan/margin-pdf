@@ -3,6 +3,7 @@
 ## 0.7.0 — 2026-12-29
 
 - Release version synchronized with the desktop and Chrome editions.
+- Updated build and packaging dependencies to address security advisories.
 
 ## 0.6.0 — 2026-12-27
 
