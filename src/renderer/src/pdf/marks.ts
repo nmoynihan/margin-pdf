@@ -6,20 +6,43 @@ import {
   type MarkPage,
   type MarkRect,
 } from '../../../shared/marks'
+import type { ChatGPTExcerpt } from '../../../shared/chatgpt'
 
 export interface MarkSelection {
   quote: string
   pages: MarkPage[]
 }
 
+function selectedRange(container: HTMLElement) {
+  const selection = document.getSelection()
+  if (!selection?.rangeCount || selection.isCollapsed) return
+  const range = selection.getRangeAt(0)
+  if (container.contains(range.commonAncestorContainer)) return { selection, range }
+}
+
+export function captureReadingExcerpt(container: HTMLElement): ChatGPTExcerpt | undefined {
+  const selected = selectedRange(container)
+  if (!selected) return
+  const text = selected.selection.toString().trim()
+  if (!text) return
+  const pages = [...container.querySelectorAll('.page .textLayer')]
+    .filter((layer) => selected.range.intersectsNode(layer))
+    .map((layer) => layer.closest<HTMLElement>('.page')?.dataset.pageNumber)
+    .filter(Boolean)
+  if (pages.length)
+    return {
+      text,
+      pages: pages.length === 1 ? pages[0]! : pages[0] + '–' + pages.at(-1),
+    }
+}
+
 export function captureMarkedText(
   container: HTMLElement,
   pageView: (page: number) => PDFPageView | undefined,
 ): MarkSelection | undefined {
-  const selection = document.getSelection()
-  if (!selection?.rangeCount || selection.isCollapsed) return
-  const range = selection.getRangeAt(0)
-  if (!container.contains(range.commonAncestorContainer)) return
+  const selected = selectedRange(container)
+  if (!selected) return
+  const { selection, range } = selected
   const quote = selection.toString().trim().slice(0, MAX_MARK_QUOTE)
   if (!quote) return
   const pages: MarkPage[] = []

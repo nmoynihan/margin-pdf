@@ -91,10 +91,10 @@ export class ReaderStore {
     return this.describe(record)
   }
 
-  async read(id: string) {
+  async read(id: string, limit?: Parameters<typeof readPdf>[1]) {
     const record = this.files.get(id)
     if (!record) throw new Error('Unknown document. Open the PDF first.')
-    const data = await readPdf(record.path)
+    const data = await readPdf(record.path, limit)
     if (this.files.get(id) !== record) throw new Error('Document access was cleared.')
     return data
   }

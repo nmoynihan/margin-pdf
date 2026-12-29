@@ -21,12 +21,14 @@ export async function describePdf(path: string, id: string): Promise<DocumentDes
   }
 }
 
-export async function readPdf(path: string) {
+export async function readPdf(
+  path: string,
+  limit = { maxBytes: MAX_DOCUMENT_BYTES, oversized: sizeError },
+) {
   const release = await reads.acquire()
   try {
     return await readRegularFile(path, {
-      maxBytes: MAX_DOCUMENT_BYTES,
-      oversized: sizeError,
+      ...limit,
       canonicalPath: true,
     })
   } finally {

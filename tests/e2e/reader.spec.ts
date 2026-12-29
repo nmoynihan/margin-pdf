@@ -84,6 +84,7 @@ test('welcome screen opens the bundled sample offline', async () => {
 
 test('hover renders a selectable preview without moving the source and stays open inside', async () => {
   await launch('paper.pdf')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(760, 560))
   const source = page.locator('.reader-pane').first()
   const link = await internalLink(source)
   const before = await source.locator('.pdf-container').evaluate((element) => element.scrollTop)
@@ -92,6 +93,16 @@ test('hover renders a selectable preview without moving the source and stays ope
   await expect(page.locator('.preview-page')).toHaveText('Page 4')
   await expect(page.locator('.preview-page-host canvas')).toBeVisible()
   await expect(page.locator('.preview-page-host .textLayer span').first()).toBeAttached()
+  const anchor = (await link.boundingBox())!
+  const preview = (await page.locator('.link-preview').boundingBox())!
+  expect(
+    Math.max(
+      preview.x - (anchor.x + anchor.width),
+      anchor.x - (preview.x + preview.width),
+      preview.y - (anchor.y + anchor.height),
+      anchor.y - (preview.y + preview.height),
+    ),
+  ).toBeGreaterThanOrEqual(10)
   await page.getByRole('dialog', { name: 'Link preview' }).hover()
   await page.waitForTimeout(400)
   await expect(page.locator('.link-preview')).toBeVisible()
@@ -107,6 +118,49 @@ test('hover renders a selectable preview without moving the source and stays ope
   await page.screenshot({ path: 'test-results/hover-preview.png' })
   await page.keyboard.press('Escape')
   await expect(page.locator('.link-preview')).toHaveCount(0)
+})
+
+test('the floating link return restores the reading position after an external reference', async () => {
+  await launch('paper.pdf')
+  const opened = await app.evaluateHandle(({ shell }) => {
+    const urls: string[] = []
+    shell.openExternal = async (url) => {
+      urls.push(url)
+    }
+    return urls
+  })
+  const pane = page.locator('.reader-pane').first()
+  const viewport = pane.locator('.pdf-container')
+  const position = () => viewport.evaluate((element) => [element.scrollLeft, element.scrollTop])
+  const returnButton = pane.getByRole('button', { name: 'Return to link origin' })
+  const pageNumber = pane.getByRole('textbox', { name: 'Page number' })
+  await pane.getByRole('combobox', { name: 'Zoom' }).selectOption('2')
+  const link = await internalLink(pane)
+  await link.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+  await viewport.evaluate((element) => (element.scrollLeft = 40))
+  const origin = await position()
+  expect(origin[0]).toBeGreaterThan(0)
+  expect(origin[1]).toBeGreaterThan(0)
+  await expect(returnButton).toHaveCount(0)
+  await link.click()
+  await expect(pageNumber).toHaveValue('4')
+  await expect(returnButton.locator('.lucide-arrow-up')).toBeVisible()
+  await pane
+    .locator('.page[data-page-number="4"]')
+    .getByRole('link', { name: /mozilla\.github\.io/ })
+    .click()
+  await expect.poll(() => opened.jsonValue()).toEqual(['https://mozilla.github.io/pdf.js/'])
+  await expect(returnButton).toBeVisible()
+  await returnButton.click()
+  await expect(pageNumber).toHaveValue('1')
+  await expect(returnButton).toHaveCount(0)
+  await expect(viewport).toBeFocused()
+  await expect
+    .poll(async () => {
+      const restored = await position()
+      return Math.max(...origin.map((offset, axis) => Math.abs(offset - restored[axis])))
+    })
+    .toBeLessThan(2)
 })
 
 test('Ctrl+click reuses the opposite pane in either direction, with independent zoom and history', async () => {
@@ -133,11 +187,12 @@ test('Ctrl+click reuses the opposite pane in either direction, with independent 
     reference = page.locator('.reader-pane').nth(1)
   await expect(source.getByRole('textbox', { name: 'Page number' })).toHaveValue('1')
   await expect(reference.getByRole('textbox', { name: 'Page number' })).toHaveValue('4')
+  await expect(page.getByRole('button', { name: 'Return to link origin' })).toHaveCount(0)
   await expect.poll(async () => Math.abs((await sourceCoordinate()) - sourceBefore)).toBeLessThan(3)
   await source.getByRole('combobox', { name: 'Zoom' }).selectOption('1.5')
   await expect(source.getByRole('combobox', { name: 'Zoom' })).toHaveValue('custom')
   await expect(reference.getByRole('combobox', { name: 'Zoom' })).toHaveValue('page-width')
-  const back = reference.locator('.page[data-page-number="4"] .linkAnnotation a').first()
+  const back = reference.locator('.page[data-page-number="4"] .linkAnnotation a[href="#intro"]')
   await back.scrollIntoViewIfNeeded()
   await back.click({ modifiers: ['Control'] })
   await expect(page.locator('.reader-pane')).toHaveCount(2)
@@ -478,7 +533,9 @@ test('password handling allows retry without storing the password', async () => 
   await page.getByRole('textbox', { name: 'PDF password' }).fill('read')
   await page.getByRole('button', { name: 'Unlock paper' }).click()
   await expect(
-    page.locator('.reader-pane .page[data-page-number="1"] .canvasWrapper canvas:visible'),
+    page.locator(
+      '.reader-pane .page[data-page-number="1"] .canvasWrapper canvas:not([width="0"]):visible',
+    ),
   ).toBeVisible()
   await app.close()
   const saved = await readFile(join(userData, 'reader-state.json'), 'utf8')
@@ -590,7 +647,7 @@ test('closing a pane during a preview keeps the remaining viewer usable', async 
   await expect(page.locator('.reader-pane')).toHaveCount(2)
   const reference = page.locator('.reader-pane').nth(1)
   await expect(reference.getByRole('textbox', { name: 'Page number' })).toHaveValue('4')
-  const back = reference.locator('.page[data-page-number="4"] .linkAnnotation a').first()
+  const back = reference.locator('.page[data-page-number="4"] .linkAnnotation a[href="#intro"]')
   await back.hover()
   await expect(page.locator('.link-preview')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -1352,4 +1409,132 @@ test('safe startup skips document restoration while keeping saved positions avai
   await expect(page.getByRole('tab')).toHaveCount(0)
   await page.locator('.recent-file').first().click()
   await expect(page.getByRole('textbox', { name: 'Page number' })).toHaveValue('3')
+})
+
+test('Ask agent sends the excerpt and attaches the original PDF only when selected', async () => {
+  await launch('paper.pdf')
+  await app.evaluate(({ Menu, shell }) => {
+    const crypto = process.getBuiltinModule('node:crypto')!
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
+    const key = { ...publicKey.export({ format: 'jwk' }), kid: 'test', alg: 'RS256' }
+    const originalFetch = globalThis.fetch
+    const originalPopup = Menu.prototype.popup
+    const requests: string[] = []
+    let nonce = ''
+    Object.assign(globalThis, { chatGPTTestRequests: requests })
+    Menu.prototype.popup = function (options) {
+      const ask = this.items.find((item) => item.label === 'Ask agent')
+      if (!ask) return originalPopup.call(this, options)
+      ask.click(undefined, options?.window, undefined)
+      options?.callback?.()
+    }
+    shell.openExternal = async (url) => {
+      const signIn = new URL(url).searchParams
+      if (!signIn.get('redirect_uri')) throw new Error('Unexpected browser request')
+      nonce = signIn.get('nonce')!
+      const redirect = new URL(signIn.get('redirect_uri')!)
+      redirect.searchParams.set('state', signIn.get('state')!)
+      redirect.searchParams.set('code', 'test-code')
+      redirect.searchParams.set('client_id', 'oaiapp_margin_test')
+      const result = await originalFetch(redirect)
+      if (!result.ok) throw new Error('Loopback callback failed')
+      await result.text()
+    }
+    globalThis.fetch = async (input, init) => {
+      const url = String(input)
+      if (url === 'https://auth.openai.com/.well-known/jwks.json')
+        return Response.json({ keys: [key] })
+      if (url === 'https://auth.openai.com/api/accounts/oauth/token') {
+        const body = new URLSearchParams(init?.body as URLSearchParams)
+        if (body.get('code') !== 'test-code' || !body.get('code_verifier'))
+          return new Response(null, { status: 400 })
+        const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+        const claims = encode({
+          iss: 'https://auth.openai.com',
+          aud: 'oaiapp_margin_test',
+          sub: 'test-reader',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+          nonce,
+          email: 'reader@example.test',
+        })
+        const message = encode({ alg: 'RS256', kid: 'test' }) + '.' + claims
+        return Response.json({
+          id_token:
+            message +
+            '.' +
+            crypto.sign('sha256', Buffer.from(message), privateKey).toString('base64url'),
+          access_token: 'test-access',
+          refresh_token: 'test-refresh',
+          expires_in: 3600,
+          scope: 'openid offline_access resource.invoke chatgpt.tokens.use.direct',
+        })
+      }
+      if (url === 'https://api.openai.com/v1/models')
+        return Response.json({ models: [{ slug: 'gpt-6.2-sol', visibility: 'list' }] })
+      if (url === 'https://api.openai.com/v1/responses') {
+        requests.push(String(init?.body))
+        return new Response(
+          'data: {"type":"response.output_text.delta","delta":"Test answer."}\r\n\r\n' +
+            'data: {"type":"response.completed"}\n\n',
+          { headers: { 'Content-Type': 'text/event-stream' } },
+        )
+      }
+      if (url === 'https://auth.openai.com/api/accounts/oauth/revoke') return new Response()
+      throw new Error('Unexpected provider request: ' + url)
+    }
+  })
+
+  const text = page
+    .locator('.reader-pane .page[data-page-number="1"] .textLayer span')
+    .filter({ hasText: /\S/ })
+    .first()
+  await text.scrollIntoViewIfNeeded()
+  const excerpt = await text.evaluate((span) => {
+    const range = document.createRange()
+    range.selectNodeContents(span)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return selection.toString().trim()
+  })
+  expect(excerpt).toBeTruthy()
+  await text.click({ button: 'right' })
+  const panel = page.getByRole('complementary', { name: 'Ask agent' })
+  await expect(panel.locator('blockquote')).toHaveText(excerpt)
+  const includePDF = panel.getByRole('checkbox', { name: 'Include entire PDF' })
+  await expect(includePDF).not.toBeChecked()
+  await panel.getByRole('button', { name: 'Continue with ChatGPT' }).click()
+  await expect(panel.getByText('reader@example.test')).toBeVisible()
+
+  await panel.getByRole('button', { name: 'Explain this' }).click()
+  await expect(panel.getByText('Answer complete.')).toBeVisible()
+  await expect(panel.getByLabel('ChatGPT answer')).toHaveText('Test answer.')
+
+  await includePDF.check()
+  await panel.getByRole('textbox', { name: 'Question' }).fill('Where is this defined?')
+  await panel.getByRole('button', { name: 'Ask ChatGPT' }).click()
+  await expect(panel.getByText('Answer complete.')).toBeVisible()
+  await expect(includePDF).not.toBeChecked()
+
+  const requests = await app.evaluate(() => {
+    const bodies = (globalThis as typeof globalThis & { chatGPTTestRequests: string[] })
+      .chatGPTTestRequests
+    return bodies.map((body) => JSON.parse(body))
+  })
+  expect(requests).toHaveLength(2)
+  const [first, second] = requests
+  expect(first).toMatchObject({ store: false, stream: true })
+  expect(first.input[0].content).toHaveLength(1)
+  expect(first.input[0].content[0].text).toContain(excerpt)
+  expect(second.input[0].content[0].text).toContain('Where is this defined?')
+  expect(second.input[0].content[0].text).toContain(excerpt)
+  const encodedPdf = (await readFile('tests/fixtures/paper.pdf')).toString('base64')
+  expect(second.input[0].content[1]).toEqual({
+    type: 'input_file',
+    filename: 'paper.pdf',
+    file_data: 'data:application/pdf;base64,' + encodedPdf,
+  })
+
+  await panel.getByRole('button', { name: 'Disconnect', exact: true }).click()
+  await expect(panel.getByRole('button', { name: 'Continue with ChatGPT' })).toBeVisible()
 })

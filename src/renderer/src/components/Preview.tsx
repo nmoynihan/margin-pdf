@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowUpRight, Columns2, X, Link as LinkIcon } from 'lucide-react'
 import { AnnotationMode } from 'pdfjs-dist'
@@ -14,7 +14,7 @@ export interface PreviewRequest {
   sourceId: string
   sourceElement: HTMLElement
   destination: Destination
-  anchor: { left: number; top: number; right: number; bottom: number }
+  pointer?: { x: number; y: number }
   rotation: number
 }
 
@@ -38,26 +38,32 @@ export function Preview({
   const [resolved, setResolved] = useState<ResolvedDestination | null>(null)
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
-  const [bounds, setBounds] = useState(() =>
-    placePreview(request.anchor, { width: innerWidth, height: innerHeight }),
-  )
+  const [bounds, setBounds] = useState<ReturnType<typeof placePreview>>()
+
+  useLayoutEffect(() => {
+    const resize = () =>
+      setBounds(
+        placePreview(
+          request.sourceElement.getBoundingClientRect(),
+          { width: innerWidth, height: innerHeight },
+          request.pointer,
+        ),
+      )
+    resize()
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [request])
 
   useEffect(() => {
-    const resize = () =>
-      setBounds(placePreview(request.anchor, { width: innerWidth, height: innerHeight }))
     const key = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.stopPropagation()
         onClose()
       }
     }
-    window.addEventListener('resize', resize)
     window.addEventListener('keydown', key, true)
-    return () => {
-      window.removeEventListener('resize', resize)
-      window.removeEventListener('keydown', key, true)
-    }
-  }, [request, onClose])
+    return () => window.removeEventListener('keydown', key, true)
+  }, [onClose])
 
   useEffect(() => {
     let stopped = false

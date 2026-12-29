@@ -15,6 +15,7 @@ interface Probe {
   fileStatus?: string
   indicators: number
   previews: number
+  linkReturns: number
   links: number
   overflow: boolean
   bodyClass: string
@@ -323,6 +324,16 @@ export async function run() {
   )
   await probe('hover', '.active-pane .linkAnnotation a')
   await until((p) => p.previews > 0, 'Hover previews remain available')
+  await probe('click', { selector: '.active-pane .linkAnnotation a' })
+  await until(
+    (p) => p.state.snapshot.panes[0].position.page === 2 && p.linkReturns === 1,
+    'An internal link shows the floating return button',
+  )
+  await probe('click', { selector: '.active-pane .link-return' })
+  await until(
+    (p) => p.state.snapshot.panes[0].position.page === 1 && p.linkReturns === 0,
+    'The floating button returns to the link origin',
+  )
   await probe('click', { selector: '.active-pane .linkAnnotation a', ctrl: true })
   view = await until(
     (p) =>

@@ -18,6 +18,7 @@ import {
   Check,
   Ellipsis,
   Highlighter,
+  MessageSquareText,
   X,
 } from 'lucide-react'
 import { readerHost } from '../host'
@@ -40,6 +41,8 @@ import { Sidebar } from './Sidebar'
 import { IconButton } from './Controls'
 import { MarksDialog, useDocumentMarks } from './Marks'
 import type { MarkSelection } from '../pdf/marks'
+import type { ChatGPTExcerpt } from '../../../shared/chatgpt'
+import { AskAgentPanel } from './AskAgentPanel'
 
 export function newTabSnapshot(documentId: string, zoom?: ZoomPreset): TabSnapshot {
   return {
@@ -111,6 +114,13 @@ export function DocumentTab({
   }, [sidebar, descriptor.id])
   const [loaded, setLoaded] = useState<LoadedDocument | null>(null)
   const marksHost = readerHost().marks
+  const chatgpt = readerHost().chatgpt
+  const [agent, setAgent] = useState<{
+    id: string
+    descriptor: DocumentDescriptor
+    fingerprint: string
+    excerpt?: ChatGPTExcerpt
+  }>()
   const documentMarks = useDocumentMarks(loaded?.markKey)
   const [markDialog, setMarkDialog] = useState<{
     key: string
@@ -149,6 +159,7 @@ export function DocumentTab({
   const [findOpen, setFindOpen] = useState(false)
   const [preview, setPreview] = useState<PreviewRequest | null>(null)
   const previewRef = useRef(preview)
+  const pointer = useRef<PreviewRequest['pointer']>(undefined)
   const appliedSync = useRef(0)
   previewRef.current = preview
   const latestHover = useRef<PreviewRequest | null>(null)
@@ -201,7 +212,7 @@ export function DocumentTab({
     latestHover.current = request
     clearTimeout(hoverTimer.current)
     clearTimeout(closeTimer.current)
-    hoverTimer.current = setTimeout(() => setPreview(request), 300)
+    hoverTimer.current = setTimeout(() => setPreview({ ...request, pointer: pointer.current }), 300)
   }, [])
   const leave = useCallback(() => {
     if (latestHover.current?.sourceElement === document.activeElement) return
@@ -232,8 +243,26 @@ export function DocumentTab({
   }, [])
 
   useEffect(() => {
-    if (active) setHasBeenActive(true)
-    else dismissPreview()
+    if (!active) {
+      dismissPreview()
+      return
+    }
+    setHasBeenActive(true)
+    const trackPointer = (event: PointerEvent) => {
+      pointer.current = { x: event.clientX, y: event.clientY }
+    }
+    const leaveWindow = (event: PointerEvent) => {
+      if (!event.relatedTarget) pointer.current = undefined
+    }
+    window.addEventListener('pointerover', trackPointer)
+    window.addEventListener('pointermove', trackPointer)
+    window.addEventListener('pointerout', leaveWindow)
+    return () => {
+      window.removeEventListener('pointerover', trackPointer)
+      window.removeEventListener('pointermove', trackPointer)
+      window.removeEventListener('pointerout', leaveWindow)
+      pointer.current = undefined
+    }
   }, [active, dismissPreview])
   useEffect(() => {
     if (!hasBeenActive || !active || printing) return
@@ -417,26 +446,24 @@ export function DocumentTab({
     sourceId: string,
     destination: Destination | ResolvedDestination,
     split: boolean,
+    origin?: ReadingPosition,
   ) => {
     dismissPreview()
-    if (!loaded) return
+    const source = controllers.current.get(sourceId)
+    if (!loaded || !source) return
     void (async () => {
-      const resolved =
-        'pageNumber' in Object(destination)
-          ? (destination as ResolvedDestination)
-          : await loaded.resolver.resolve(destination as Destination)
       if (split) {
+        const resolved =
+          'pageNumber' in Object(destination)
+            ? (destination as ResolvedDestination)
+            : await loaded.resolver.resolve(destination as Destination)
+        if (controllers.current.get(sourceId) !== source) return
         splitFrom(sourceId, resolved)
-        splitArea.current
-          ?.querySelector<HTMLElement>(`[data-pane-id="${sourceId}"] .pdf-container`)
-          ?.focus()
       } else {
         focus(sourceId)
-        await controllers.current.get(sourceId)?.navigate(resolved)
-        splitArea.current
-          ?.querySelector<HTMLElement>(`[data-pane-id="${sourceId}"] .pdf-container`)
-          ?.focus()
+        if (!(await source.navigate(destination, origin))) return
       }
+      source.container.focus({ preventScroll: true })
     })().catch((reason) => callbacks.current.onError(reason.message))
   }
 
@@ -470,6 +497,17 @@ export function DocumentTab({
     })
     markSelection.current = undefined
     dismissPreview()
+  }
+
+  const showAgent = (excerpt?: ChatGPTExcerpt) => {
+    if (!loaded?.markKey) return
+    dismissPreview()
+    setAgent({
+      id: crypto.randomUUID(),
+      descriptor: loaded.descriptor,
+      fingerprint: loaded.markKey,
+      excerpt,
+    })
   }
 
   useEffect(() => {
@@ -642,6 +680,18 @@ export function DocumentTab({
                 ...current.current,
                 orientation: snapshot.orientation === 'horizontal' ? 'vertical' : 'horizontal',
               })
+            }}
+          />
+        )}
+        {chatgpt && (
+          <IconButton
+            icon={MessageSquareText}
+            label="Ask agent"
+            active={Boolean(agent)}
+            disabled={!loaded?.markKey}
+            onClick={() => {
+              if (agent) setAgent(undefined)
+              else showAgent()
             }}
           />
         )}
@@ -930,6 +980,7 @@ export function DocumentTab({
                     onLeaveLink={leave}
                     onNavigation={dismissPreview}
                     onError={onError}
+                    onAskAgent={chatgpt ? showAgent : undefined}
                   />
                 </div>
               ))}
@@ -966,6 +1017,16 @@ export function DocumentTab({
               </div>
             )}
           </div>
+          {chatgpt && agent && (
+            <AskAgentPanel
+              key={agent.id}
+              chatgpt={chatgpt}
+              descriptor={agent.descriptor}
+              fingerprint={agent.fingerprint}
+              excerpt={agent.excerpt}
+              onClose={() => setAgent(undefined)}
+            />
+          )}
         </div>
       )}
       {loaded && preview && active && (
@@ -978,7 +1039,13 @@ export function DocumentTab({
           }}
           onLeave={leave}
           onClose={dismissPreview}
-          onNavigate={(destination, split) => navigate(preview.sourceId, destination, split)}
+          onNavigate={(destination, split) => {
+            const origin =
+              !split && preview.sourceElement.matches('.linkAnnotation a')
+                ? controllers.current.get(preview.sourceId)?.capturePosition()
+                : undefined
+            navigate(preview.sourceId, destination, split, origin)
+          }}
         />
       )}
       {active && marksHost && markDialog && loaded?.markKey === markDialog.key && (

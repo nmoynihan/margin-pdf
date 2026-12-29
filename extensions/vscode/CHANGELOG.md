@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 — 2026-12-29
+
+- Release version synchronized with the desktop and Chrome editions.
+
+## 0.6.0 — 2026-12-27
+
+- Link previews stay at least 10 pixels from the pointer and adjust their size to keep the hovered link visible when space allows.
+- A floating return button restores the reading position after following an internal PDF link, including after opening an external reference.
+
 ## 0.5.0 — 2026-12-09
 
 - Updated PDF.js to 6.5.438 and moved SyncTeX page geometry parsing into a sandboxed webview worker.

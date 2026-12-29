@@ -25,6 +25,7 @@ export interface PaneStatus {
   rotation: number
   back: boolean
   forward: boolean
+  linkReturn: 'up' | 'down' | 'back' | null
   matches: { current: number; total: number }
   finding: boolean
 }
@@ -71,7 +72,7 @@ export class PaneController {
     readonly loaded: LoadedDocument,
     initial: ReadingPosition,
     private onUpdate: (status: PaneStatus, position: ReadingPosition) => void,
-    private onLink: (destination: Destination, modified: boolean) => void,
+    private onLink: (destination: Destination, modified: boolean, origin?: ReadingPosition) => void,
     private onError: (message: string) => void,
   ) {
     this.position = { ...initial }
@@ -209,13 +210,17 @@ export class PaneController {
     )
       return
     this.initialized = true
-    this.restore({ ...this.position })
+    this.restore({ ...this.position }, true)
     this.resolveReady()
     this.emit()
   }
 
   currentPosition() {
     return { ...this.position }
+  }
+  capturePosition() {
+    this.viewer.update()
+    return this.currentPosition()
   }
   status(): PaneStatus {
     return {
@@ -226,12 +231,24 @@ export class PaneController {
       rotation: this.viewer.pagesRotation,
       back: this.history.canGoBack,
       forward: this.history.canGoForward,
+      linkReturn: this.linkReturnDirection(),
       matches: this.matches,
       finding: this.finding,
     }
   }
   private emit() {
     if (!this.disposed) this.onUpdate(this.status(), this.currentPosition())
+  }
+  private linkReturnDirection(): PaneStatus['linkReturn'] {
+    const origin = this.history.linkOrigin
+    if (!origin) return null
+    if (origin.page !== this.position.page) return origin.page < this.position.page ? 'up' : 'down'
+    const viewport = this.pageView(origin.page)?.viewport
+    if (!viewport) return 'back'
+    const [, fromTop] = viewport.convertToViewportPoint(origin.left, origin.top)
+    const [, currentTop] = viewport.convertToViewportPoint(this.position.left, this.position.top)
+    if (Math.abs(fromTop - currentTop) < 1) return 'back'
+    return fromTop < currentTop ? 'up' : 'down'
   }
 
   private indexAnnotations(pageNumber: number) {
@@ -304,10 +321,12 @@ export class PaneController {
     event.preventDefault()
     event.stopImmediatePropagation()
     const element = event.target as HTMLElement
+    const modified = event.ctrlKey || event.metaKey
+    const origin = modified ? undefined : this.capturePosition()
     void this.targetFor(element)
       .then((target) => {
         if (!target || this.disposed) return
-        if (target.destination) this.onLink(target.destination, event.ctrlKey || event.metaKey)
+        if (target.destination) this.onLink(target.destination, modified, origin)
         else if (target.url)
           void readerHost()
             .openExternal(target.url)
@@ -322,7 +341,8 @@ export class PaneController {
           if (page)
             this.onLink(
               [Math.max(0, Math.min(this.loaded.pdf.numPages - 1, page - 1)), { name: 'Fit' }],
-              event.ctrlKey || event.metaKey,
+              modified,
+              origin,
             )
           else if (target.action === 'GoBack') this.goBack()
           else if (target.action === 'GoForward') this.goForward()
@@ -331,7 +351,7 @@ export class PaneController {
       .catch((error) => this.onError(error.message))
   }
 
-  async navigate(destination: Destination | ResolvedDestination) {
+  async navigate(destination: Destination | ResolvedDestination, origin?: ReadingPosition) {
     const request = ++this.navigationRequest
     try {
       const resolved =
@@ -340,7 +360,7 @@ export class PaneController {
           : await this.loaded.resolver.resolve(destination as Destination)
       await this.ready
       if (this.disposed || request !== this.navigationRequest) return
-      this.history.checkpoint(this.currentPosition())
+      this.history.checkpoint(origin ?? this.currentPosition(), Boolean(origin))
       this.viewer.scrollPageIntoView({
         pageNumber: resolved.pageNumber,
         destArray: resolved.explicit,
@@ -350,6 +370,7 @@ export class PaneController {
       // leave the saved snapshot behind the page number shown in the toolbar.
       this.viewer.update()
       this.emit()
+      return true
     } catch (error) {
       if (!this.disposed && request === this.navigationRequest)
         this.onError((error as Error).message)
@@ -389,13 +410,19 @@ export class PaneController {
     this.syncTimer = setTimeout(() => marker.remove(), 1800)
   }
 
-  restore(position: ReadingPosition) {
+  restore(position: ReadingPosition, initial = false) {
     this.viewer.pagesRotation = position.rotation
     this.viewer.currentScaleValue = position.zoom
     const page = Math.min(this.loaded.pdf.numPages, Math.max(1, position.page))
     this.viewer.scrollPageIntoView({
       pageNumber: page,
-      destArray: [page - 1, { name: 'XYZ' }, position.left, position.top || null, null],
+      destArray: [
+        page - 1,
+        { name: 'XYZ' },
+        position.left,
+        initial ? position.top || null : position.top,
+        null,
+      ],
       ignoreDestinationZoom: true,
       allowNegativeOffset: true,
     })
@@ -404,12 +431,18 @@ export class PaneController {
   }
   goBack() {
     const target = this.history.back(this.currentPosition())
-    if (target) this.restore(target)
+    if (target) {
+      this.navigationRequest++
+      this.restore(target)
+    }
     this.emit()
   }
   goForward() {
     const target = this.history.forward(this.currentPosition())
-    if (target) this.restore(target)
+    if (target) {
+      this.navigationRequest++
+      this.restore(target)
+    }
     this.emit()
   }
   goToPage(page: number) {

@@ -1,4 +1,5 @@
 import type { PdfMark } from './marks'
+import type { ChatGPTDesktop, ChatGPTQuestion, ChatGPTSession } from './chatgpt'
 
 export type Theme = 'system' | 'light' | 'dark'
 export const skinIds = ['classic', 'folio', 'studio', 'terminal', 'focus'] as const
@@ -106,6 +107,13 @@ export interface BootstrapState {
 }
 
 export interface IpcRequests {
+  'chatgpt-menu': { args: []; result: boolean }
+  'chatgpt-session': { args: []; result: ChatGPTSession }
+  'chatgpt-connect': { args: []; result: ChatGPTSession }
+  'chatgpt-cancel-connect': { args: []; result: void }
+  'chatgpt-disconnect': { args: []; result: boolean }
+  'chatgpt-ask': { args: [question: ChatGPTQuestion]; result: void }
+  'chatgpt-stop': { args: [id: string]; result: void }
   bootstrap: { args: []; result: BootstrapState }
   'renderer-ready': { args: []; result: void }
   'choose-files': { args: []; result: DocumentDescriptor[] }
@@ -128,6 +136,7 @@ export interface IpcRequests {
 }
 
 export interface DesktopEvents {
+  'chatgpt-answer': { id: string; text: string }
   'files-opened': DocumentDescriptor[]
   'document-changed': DocumentChange
   'open-error': string
@@ -161,6 +170,7 @@ export type AppCommand =
   | 'forward'
 
 export interface DesktopAPI {
+  chatgpt: ChatGPTDesktop
   bootstrap(): Promise<BootstrapState>
   rendererReady(): Promise<void>
   restart(safe: boolean): Promise<void>

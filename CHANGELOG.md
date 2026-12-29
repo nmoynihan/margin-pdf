@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 — 2026-12-29
+
+- Desktop: added Ask agent for PDF excerpts and whole papers using an eligible ChatGPT plan. The reader sends the entire PDF only when selected for a question.
+
+## 0.6.0 — 2026-12-27
+
+- Desktop, Chrome and VS Code keep link previews at least 10 pixels from the pointer and adjust their size to keep the hovered link visible when space allows.
+- A floating return button restores the reading position after following an internal PDF link, including after opening an external reference.
+
 ## 0.5.0 — 2026-12-09
 
 - Updated the desktop runtime to Electron 45.6.2 and the PDF renderer in every edition to PDF.js 6.5.438.

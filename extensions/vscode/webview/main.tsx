@@ -176,6 +176,7 @@ function Reader() {
             fileStatus: document.querySelector('.file-update-banner')?.textContent,
             indicators: document.querySelectorAll('.synctex-indicator').length,
             previews: document.querySelectorAll('.link-preview').length,
+            linkReturns: document.querySelectorAll('.link-return').length,
             links: document.querySelectorAll('.reader-pane .linkAnnotation a').length,
             overflow: document.documentElement.scrollWidth > window.innerWidth,
             bodyClass: document.body.className,

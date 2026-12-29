@@ -1,6 +1,7 @@
 import type { PdfMark } from './marks'
 import type { DocumentDescriptor, DocumentPayload } from './types'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
+import type { ChatGPTDesktop } from './chatgpt'
 
 /** Coordinates are in unrotated page points, measured from the top-left. */
 export interface PdfPoint {
@@ -18,6 +19,7 @@ export interface SyncTarget extends PdfPoint {
 }
 
 export interface ReaderHost {
+  chatgpt?: ChatGPTDesktop
   readDocument(id: string): Promise<DocumentPayload>
   assetUrl(path: string): string
   createWorker(): Promise<{ port: Worker; dispose(): void }>

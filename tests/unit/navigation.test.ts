@@ -37,6 +37,25 @@ describe('independent navigation', () => {
     expect(a.canGoForward).toBe(false)
     expect(b.canGoBack).toBe(false)
   })
+  it('tracks link origins through successive jumps, back, and forward', () => {
+    const history = new NavigationHistory()
+    const passage = { ...initialPosition(), top: 520, left: 35 }
+    const reference = { ...passage, page: 4, top: 730 }
+    const figure = { ...passage, page: 3, top: 450 }
+    history.checkpoint(passage, true)
+    expect(history.linkOrigin).toEqual(passage)
+    history.checkpoint(reference, true)
+    expect(history.linkOrigin).toEqual(reference)
+    expect(history.back(figure)).toEqual(reference)
+    expect(history.linkOrigin).toEqual(passage)
+    expect(history.forward(reference)).toEqual(figure)
+    expect(history.linkOrigin).toEqual(reference)
+    history.checkpoint(figure)
+    expect(history.linkOrigin).toBeUndefined()
+  })
+})
+
+describe('link preview placement', () => {
   it('keeps a preview inside the viewport near all edges', () => {
     const bounds = placePreview(
       { left: 790, right: 810, top: 570, bottom: 590 },
@@ -46,5 +65,21 @@ describe('independent navigation', () => {
     expect(bounds.top).toBeGreaterThanOrEqual(12)
     expect(bounds.left + bounds.width).toBeLessThanOrEqual(808)
     expect(bounds.top + bounds.height).toBeLessThanOrEqual(598)
+  })
+  it('shrinks the preview to keep the whole link clear in a short viewport', () => {
+    const anchor = { left: 110, right: 300, top: 167, bottom: 202 }
+    const bounds = placePreview(anchor, { width: 430, height: 360 }, { x: 210, y: 175 })
+    expect(bounds.top + bounds.height).toBeLessThanOrEqual(anchor.top - 10)
+    expect(bounds.height).toBeGreaterThan(120)
+  })
+  it('keeps the pointer clear when the link spans the viewport', () => {
+    const pointer = { x: 210, y: 130 }
+    const bounds = placePreview(
+      { left: 0, right: 430, top: 0, bottom: 360 },
+      { width: 430, height: 360 },
+      pointer,
+    )
+    expect(bounds.top).toBeGreaterThanOrEqual(pointer.y + 10)
+    expect(bounds.height).toBeGreaterThan(120)
   })
 })

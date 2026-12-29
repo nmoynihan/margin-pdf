@@ -18,6 +18,8 @@ Desktop installers are unsigned. Each release includes SHA-256 checksums.
 
 Desktop and Chrome save highlights and notes locally. The desktop app reloads PDFs as they change on disk. The VS Code extension supports forward and reverse SyncTeX in trusted local LaTeX workspaces.
 
+In the desktop reader, select text, right-click and choose **Ask agent** to ask ChatGPT about a passage. Sign in with an eligible ChatGPT Plus or Pro plan. Select **Include entire PDF** to send the current file with your question. PDFs sent to ChatGPT must be under 50 MB.
+
 ## Build from source
 
 Use Node.js 24 or later.

@@ -224,7 +224,6 @@ export function Sidebar({
               items={loaded.outline}
               onNavigate={onNavigate}
               onHover={(destination, element) => {
-                const { left, right, top, bottom } = element.getBoundingClientRect()
                 element.setAttribute('aria-haspopup', 'dialog')
                 element.setAttribute('aria-controls', 'link-preview')
                 element.setAttribute('aria-keyshortcuts', 'Alt+ArrowDown')
@@ -237,7 +236,6 @@ export function Sidebar({
                   sourceElement: element,
                   destination,
                   rotation,
-                  anchor: { left, right, top, bottom },
                 })
               }}
               onLeave={onLeave}

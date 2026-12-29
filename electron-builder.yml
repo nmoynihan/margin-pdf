@@ -8,8 +8,11 @@ files:
   - LICENSE
   - package.json
   - resources/margin-pdf-icon.png
-  # The renderer and all its assets are already bundled by the build.
+  # The app and its runtime dependencies are already bundled by the build.
   - '!node_modules{,/**}'
+extraResources:
+  - from: node_modules/jose/LICENSE.md
+    to: licenses/jose.txt
 asar: true
 electronFuses:
   runAsNode: false

@@ -24,6 +24,8 @@ import { MarkStore } from './MarkStore'
 import { writePrivateFile } from './atomic-file'
 import { externalUrl } from '../shared/external-url'
 import { MAX_OPEN_DOCUMENTS } from '../shared/limits'
+import { ChatGPTConnection } from './chatgpt/connection'
+import { answerQuestion } from './chatgpt/answer'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const developmentURL = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
@@ -145,7 +147,18 @@ else {
         send('document-changed', change)
       },
     )
-    app.on('will-quit', () => monitor.stop())
+    const chatgpt = new ChatGPTConnection(app.getPath('userData'))
+    let chatgptSignIn: AbortController | undefined
+    let chatgptQuestion: { id: string; abort: AbortController } | undefined
+    let disconnectingChatGPT = false
+    const stopChatGPT = () => {
+      chatgptSignIn?.abort()
+      chatgptQuestion?.abort.abort()
+    }
+    app.on('will-quit', () => {
+      monitor.stop()
+      stopChatGPT()
+    })
     const assetRoot = resolve(here, '../renderer')
     protocol.handle('app', async (request) => {
       try {
@@ -241,6 +254,82 @@ else {
     handle('list-marks', (key) => marks.list(key))
     handle('save-mark', (key, mark) => marks.put(key, mark))
     handle('delete-mark', (key, id) => marks.remove(key, id))
+    handle(
+      'chatgpt-menu',
+      () =>
+        new Promise<boolean>((done) => {
+          const owner = window
+          if (!owner) return done(false)
+          let ask = false
+          Menu.buildFromTemplate([
+            {
+              label: 'Ask agent',
+              click: () => {
+                ask = true
+              },
+            },
+            { type: 'separator' },
+            { role: 'copy' },
+          ]).popup({ window: owner, callback: () => done(ask) })
+        }),
+    )
+    handle('chatgpt-session', () => chatgpt.session())
+    handle('chatgpt-connect', async () => {
+      if (chatgptSignIn || chatgptQuestion || disconnectingChatGPT)
+        throw new Error('Another ChatGPT action is in progress.')
+      const abort = new AbortController()
+      chatgptSignIn = abort
+      const timeout = AbortSignal.timeout(180_000)
+      try {
+        return await chatgpt.connect(AbortSignal.any([abort.signal, timeout]))
+      } catch (reason) {
+        if (abort.signal.aborted) throw new Error('ChatGPT sign-in cancelled.')
+        if (timeout.aborted) throw new Error('ChatGPT sign-in timed out. Try again.')
+        if (reason instanceof TypeError)
+          throw new Error('Could not connect to ChatGPT. Check your internet connection.')
+        throw reason
+      } finally {
+        chatgptSignIn = undefined
+      }
+    })
+    handle('chatgpt-cancel-connect', () => {
+      chatgptSignIn?.abort()
+    })
+    handle('chatgpt-disconnect', async () => {
+      if (chatgptSignIn || chatgptQuestion || disconnectingChatGPT)
+        throw new Error('Another ChatGPT action is in progress.')
+      disconnectingChatGPT = true
+      try {
+        return await chatgpt.disconnect()
+      } finally {
+        disconnectingChatGPT = false
+      }
+    })
+    handle('chatgpt-ask', async (question) => {
+      if (chatgptQuestion || chatgptSignIn || disconnectingChatGPT)
+        throw new Error('Another ChatGPT action is in progress.')
+      const abort = new AbortController()
+      const timeout = AbortSignal.timeout(240_000)
+      const signal = AbortSignal.any([abort.signal, timeout])
+      chatgptQuestion = { id: question.id, abort }
+      try {
+        const token = await chatgpt.accessToken(signal)
+        await answerQuestion(question, token, store, signal, (text) => {
+          if (!signal.aborted) send('chatgpt-answer', { id: question.id, text })
+        })
+      } catch (reason) {
+        if (abort.signal.aborted) return
+        if (timeout.aborted) throw new Error('ChatGPT took too long to answer. Try again.')
+        if (reason instanceof TypeError)
+          throw new Error('The connection to ChatGPT failed. Check your internet connection.')
+        throw reason
+      } finally {
+        chatgptQuestion = undefined
+      }
+    })
+    handle('chatgpt-stop', (id) => {
+      if (chatgptQuestion?.id === id) chatgptQuestion.abort.abort()
+    })
     handle('watch-documents', (documents) => monitor.setDocuments(documents))
     handle('save-session', (snapshot: unknown) => store.saveSession(snapshot))
     handle('ready-to-close', async (snapshot: unknown) => {
@@ -396,7 +485,12 @@ else {
         },
       })
       const createdWindow = window
+      window.webContents.on('did-start-navigation', (details) => {
+        if (details.isMainFrame && !details.isSameDocument) stopChatGPT()
+      })
+      window.once('closed', stopChatGPT)
       window.webContents.on('render-process-gone', (_event, details) => {
+        stopChatGPT()
         if (window === createdWindow && details.reason !== 'clean-exit' && !closing)
           void offerRecovery()
       })

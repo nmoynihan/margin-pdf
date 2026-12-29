@@ -3,6 +3,9 @@ import type { ReaderHost } from '../../shared/reader-host'
 
 export function createDesktopHost(): ReaderHost {
   return {
+    get chatgpt() {
+      return window.desktop.chatgpt
+    },
     readDocument: (id) => window.desktop.readDocument(id),
     assetUrl: (path) => new URL(`pdfjs/${path}`, document.baseURI).href,
     createWorker: async () => {

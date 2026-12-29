@@ -6,10 +6,10 @@ Page, zoom, sidebar, search and document actions share one toolbar without a doc
 
 ## Install
 
-From the repository root, run `npm ci` and `npm run dist:vscode`. In VS Code, run **Extensions: Install from VSIX…** and select `dist/margin-pdf-reader-0.5.0.vsix`. Alternatively:
+From the repository root, run `npm ci` and `npm run dist:vscode`. In VS Code, run **Extensions: Install from VSIX…** and select `dist/margin-pdf-reader-0.7.0.vsix`. Alternatively:
 
 ```sh
-code --install-extension dist/margin-pdf-reader-0.5.0.vsix
+code --install-extension dist/margin-pdf-reader-0.7.0.vsix
 ```
 
 The extension works offline on local desktop VS Code 1.145 or newer. Remote SSH, containers, and browser VS Code are not supported yet. No desktop installation is required.

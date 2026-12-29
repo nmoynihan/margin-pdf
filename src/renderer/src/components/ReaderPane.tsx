@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   ChevronDown,
   ChevronUp,
   Minus,
@@ -18,6 +20,9 @@ import type { LoadedDocument } from '../pdf/engine'
 import type { PreviewRequest } from './Preview'
 import { IconButton } from './Controls'
 import type { PdfMark } from '../../../shared/marks'
+import { MAX_CHATGPT_EXCERPT, type ChatGPTExcerpt } from '../../../shared/chatgpt'
+import { captureReadingExcerpt } from '../pdf/marks'
+import { readerHost } from '../host'
 
 export function ReaderPane({
   pane,
@@ -37,6 +42,7 @@ export function ReaderPane({
   onError,
   toolbarTarget,
   marks,
+  onAskAgent,
 }: {
   pane: PaneSnapshot
   loaded: LoadedDocument
@@ -48,13 +54,14 @@ export function ReaderPane({
   onCloseFind(): void
   onController(id: string, controller: PaneController | null): void
   onPosition(id: string, position: ReadingPosition): void
-  onLink(id: string, destination: Destination, modified: boolean): void
+  onLink(id: string, destination: Destination, modified: boolean, origin?: ReadingPosition): void
   onHover(request: PreviewRequest): void
   onLeaveLink(): void
   onNavigation(): void
   onError(message: string): void
   toolbarTarget?: HTMLElement | null
   marks: PdfMark[]
+  onAskAgent?: (excerpt: ChatGPTExcerpt) => void
 }) {
   const container = useRef<HTMLDivElement>(null)
   const controller = useRef<PaneController | null>(null)
@@ -84,6 +91,7 @@ export function ReaderPane({
     rotation: pane.position.rotation,
     back: false,
     forward: false,
+    linkReturn: null,
     matches: { current: 0, total: 0 },
     finding: false,
   })
@@ -102,7 +110,8 @@ export function ReaderPane({
         setStatus(next)
         callbacks.current.onPosition(pane.id, position)
       },
-      (destination, modified) => callbacks.current.onLink(pane.id, destination, modified),
+      (destination, modified, origin) =>
+        callbacks.current.onLink(pane.id, destination, modified, origin),
       (message) => callbacks.current.onError(message),
     )
     controller.current = view
@@ -127,12 +136,10 @@ export function ReaderPane({
               'aria-description',
               'Press Alt+ArrowDown or Tab to enter the link preview.',
             )
-            const { left, top, right, bottom } = anchor.getBoundingClientRect()
             callbacks.current.onHover({
               sourceId: pane.id,
               sourceElement: anchor,
               destination: target.destination,
-              anchor: { left, top, right, bottom },
               rotation: view.status().rotation,
             })
           }
@@ -360,7 +367,39 @@ export function ReaderPane({
         </div>
       )}
       <div className="pane-viewport-wrap">
-        <div ref={container} className="pdf-container" tabIndex={0} aria-label="PDF pages">
+        {status.linkReturn && (
+          <IconButton
+            className="link-return"
+            icon={{ up: ArrowUp, down: ArrowDown, back: ArrowLeft }[status.linkReturn]}
+            label="Return to link origin"
+            onClick={() => {
+              controller.current?.goBack()
+              container.current?.focus({ preventScroll: true })
+            }}
+          />
+        )}
+        <div
+          ref={container}
+          className="pdf-container"
+          tabIndex={0}
+          aria-label="PDF pages"
+          onContextMenu={(event) => {
+            const chatgpt = readerHost().chatgpt
+            if (!chatgpt || !onAskAgent || event.defaultPrevented) return
+            const excerpt = captureReadingExcerpt(event.currentTarget)
+            if (!excerpt) return
+            event.preventDefault()
+            void chatgpt
+              .menu()
+              .then((ask) => {
+                if (!ask) return
+                if (excerpt.text.length > MAX_CHATGPT_EXCERPT)
+                  onError('Select up to 16,000 characters to ask about an excerpt.')
+                else onAskAgent(excerpt)
+              })
+              .catch((reason) => onError(reason.message))
+          }}
+        >
           <div className="pdfViewer" />
         </div>
       </div>

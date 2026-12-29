@@ -18,6 +18,16 @@ function invoke<K extends keyof IpcRequests>(
 }
 
 const api: DesktopAPI = {
+  chatgpt: {
+    menu: () => invoke('chatgpt-menu'),
+    session: () => invoke('chatgpt-session'),
+    connect: () => invoke('chatgpt-connect'),
+    cancelConnect: () => invoke('chatgpt-cancel-connect'),
+    disconnect: () => invoke('chatgpt-disconnect'),
+    ask: (question) => invoke('chatgpt-ask', question),
+    stop: (id) => invoke('chatgpt-stop', id),
+    onAnswer: (callback) => subscribe('chatgpt-answer', callback),
+  },
   bootstrap: () => invoke('bootstrap'),
   rendererReady: () => invoke('renderer-ready'),
   restart: (safe) => invoke('restart', safe),

@@ -4,7 +4,7 @@ import { productionCSP } from './src/main/security'
 import { resolve } from 'node:path'
 
 export default defineConfig({
-  main: { plugins: [externalizeDepsPlugin()] },
+  main: { build: { externalizeDeps: { exclude: ['jose'] } } },
   preload: {
     plugins: [externalizeDepsPlugin()],
     build: { rollupOptions: { output: { format: 'cjs', entryFileNames: 'index.cjs' } } },

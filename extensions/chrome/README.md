@@ -39,7 +39,7 @@ The required permissions are `storage` for preferences, saved highlights and not
 `npm run dist:chrome` builds a ZIP with `manifest.json` at its root:
 
 ```text
-dist/margin-pdf-chrome-0.5.0.zip
+dist/margin-pdf-chrome-0.7.0.zip
 ```
 
 Upload this ZIP to the Chrome Web Store developer dashboard. See [STORE_LISTING.md](STORE_LISTING.md) for listing copy, permission justification, screenshots, and remaining account/hosting steps. Store approval is determined by Google; building the package does not publish it.

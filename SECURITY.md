@@ -1,6 +1,8 @@
 # Security and release maintenance
 
-Margin PDF runs offline. PDF files are untrusted input to Electron/Chromium and PDF.js. Input and raster budgets reduce accidental resource spikes; they are not a guarantee against parser defects or a bound on process memory. Keep the operating system, Electron and PDF.js patched.
+Margin PDF opens and renders PDFs offline. PDF files are untrusted input to Electron/Chromium and PDF.js. Input and raster budgets reduce accidental resource spikes; they are not a guarantee against parser defects or a bound on process memory. Keep the operating system, Electron and PDF.js patched.
+
+The desktop Ask agent feature uses OpenAI’s browser sign-in and sends the submitted question and selected excerpt to OpenAI. **Include entire PDF** attaches the original PDF bytes, including any embedded content. The Electron main process holds account credentials and uses protected local storage when available. The reader keeps questions and answers in memory while the panel is open.
 
 PDF opening has a 128 MiB input limit and a 45-second parsing deadline that pauses for password entry. Print preparation retains up to 512 MiB of encoded page tiles. Chrome renders the browser-provided stream with a local-only resource policy. VS Code parses and renders PDFs in webview workers. SyncTeX runs the system tool after a navigation request in a trusted project.
 

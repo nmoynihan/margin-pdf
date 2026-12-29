@@ -1,7 +1,7 @@
 {
   "name": "margin-pdf",
   "productName": "Margin PDF",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "description": "Margin PDF: A reader built for papers.",
   "author": {
     "name": "Nathan Moynihan",
@@ -44,6 +44,7 @@
     "check:release": "node scripts/check-release.mjs"
   },
   "dependencies": {
+    "jose": "6.3.1",
     "lucide-react": "1.63.0",
     "pdfjs-dist": "6.5.438",
     "react": "19.3.1",

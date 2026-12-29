@@ -205,6 +205,7 @@ paragraph(
 )
 link(refs, 'Back to the introduction', 55, 320, 'intro')
 link(refs, 'Back to Figure 1', 55, 285, 'figure-one')
+link(refs, 'PDF.js project website', 82, 390, 'https://mozilla.github.io/pdf.js/', true)
 const rotated = pages[4]
 rotated.setRotation(degrees(90))
 heading(rotated, 'Appendix A. Rotated page', 735)
